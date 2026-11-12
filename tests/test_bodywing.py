@@ -72,22 +72,22 @@ def _geometry(wingMask):
     return bodywing._WingGeometry((50.0, 50.0), 0.0, vertices, wingMask)
 
 
-def test_left_sector_without_wing_line_gives_a_line():
-    """Tip left of the body, no line in the wing mask: nearest aligned vertex is used."""
-    geo = _geometry(np.zeros((100, 100), np.uint8))
+def test_left_sector_without_preferred_line_takes_other_vertex():
+    """Tip left of the body, only the line to one vertex runs through the wing."""
+    mask = np.zeros((100, 100), np.uint8)
+    cv2.line(mask, (5, 48), (50, 60), 255, 1)
+    geo = _geometry(mask)
     tip = (5, 48)
     dists = [bodywing._distance(tip, v) for v in geo.vertices]
-    lines = bodywing._linesForTip(geo, tip, dists)
-    assert len(lines) == 1
-    length, (start, end) = lines[0]
-    assert start == tip
+    ((length, (start, end)),) = bodywing._linesForTip(geo, tip, dists)
+    assert start == tip and end == (50, 60)
     assert length == pytest.approx(bodywing._distance(start, end))
 
 
 @pytest.mark.parametrize("tip", [(95, 52), (45, 95), (5, 48), (55, 5), (90, 90)])
 def test_line_length_belongs_to_line_end_points(tip):
     """Whatever branch is taken, the stored length is the length of the stored line."""
-    geo = _geometry(np.zeros((100, 100), np.uint8))
+    geo = _geometry(np.full((100, 100), 255, np.uint8))
     dists = [bodywing._distance(tip, v) for v in geo.vertices]
     lines = bodywing._linesForTip(geo, tip, dists)
     assert lines
@@ -115,3 +115,12 @@ def test_same_axis_branch_stops_at_first_valid_line():
     tip = (50, 20)  # above the body, nearest are the minor axis vertices
     dists = [bodywing._distance(tip, v) for v in geo.vertices]
     assert len(bodywing._linesForTip(geo, tip, dists)) == 1
+
+
+@pytest.mark.parametrize("axisAngle", np.deg2rad([0, 60, 91, 150, 179, 200, 269]))
+def test_sectors_cover_the_full_circle(axisAngle):
+    """Every tip angle gives one of four sectors, centred on the axis directions."""
+    for k in range(4):
+        for offset in (-0.7, 0.0, 0.7):
+            tipAngle = np.angle(np.exp(1j * (axisAngle + k * np.pi / 2 + offset)))
+            assert bodywing._sector(tipAngle, axisAngle) == k

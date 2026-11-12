@@ -56,12 +56,7 @@ class _WingGeometry:
         # vertex1, vertex2 (major axis), vertex1min, vertex2min (minor axis)
         self.vertices = vertices
         self.wingMask = wingMask
-        self.sectors = [
-            (-math.pi / 4 + angleRad, math.pi / 4 + angleRad),
-            (math.pi / 4 + angleRad, 3 * math.pi / 4 + angleRad),
-            (3 * math.pi / 4 + angleRad, 5 * math.pi / 4 + angleRad),
-            (5 * math.pi / 4 + angleRad, 7 * math.pi / 4 + angleRad),
-        ]
+        self.angleRad = angleRad
 
 
 def bodyWingFeatures(particleBoxCropped, particleBoxMask, cnt, slope):
@@ -292,84 +287,43 @@ def _farthestPair(hullPoints):
     return tuple(int(x) for x in hullPoints[i]), tuple(int(x) for x in hullPoints[j])
 
 
+# for each sector the two vertices (indices into the vertex list) that are candidates
+_SECTOR_CANDIDATES = ((0, 2), (2, 1), (1, 3), (3, 0))
+
+
 def _linesForTip(geo, tip, dists):
     """
     Candidate wing lines (length, (tip, vertex)) for the wing tip that is evaluated.
 
     The four vertices are indexed 0 to 3 (major axis end 1, 2, minor axis end 1, 2).
     If the two closest vertices lie on the same axis, the closest vertex whose line runs
-    through the wing is taken. Otherwise the sector of the tip around the body decides
-    between two vertices.
+    through the wing is taken. Otherwise the sector of the tip around the body selects
+    two candidate vertices (the ends of the axes the tip points to). Of these, the one
+    whose line is closer to perpendicular or parallel to its axis wins if its line runs
+    through the wing mask. If it does not, the closest vertex with a line through the
+    wing mask is taken, as for the same-axis case (a line outside of the wing would be
+    dropped later anyway).
     """
-    c, d, e, f = dists
-    v1, v2, v1m, v2m = geo.vertices
     order = np.argsort(dists)
-
-    if list(order[:2]) in _SAME_AXIS_PAIRS:
-        for idx in order:
-            if _isLineInMask(tip, geo.vertices[idx], geo.wingMask):
+    if list(order[:2]) not in _SAME_AXIS_PAIRS:
+        first, second = _SECTOR_CANDIDATES[
+            _sector(_tipAngle(tip, geo.center), geo.angleRad)
+        ]
+        a = _rightAngleDiff(_axisAngle(tip, geo.vertices, first))
+        b = _rightAngleDiff(_axisAngle(tip, geo.vertices, second))
+        for better, idx in ((a < b, first), (a > b, second)):
+            if better and _isLineInMask(tip, geo.vertices[idx], geo.wingMask):
                 return [(dists[idx], (tip, geo.vertices[idx]))]
-        return []
-
-    sector = _closestSector(_tipAngle(tip, geo.center), geo.sectors)
-    if sector == 0:
-        a = _rightAngleDiff(_angleBetweenLines(tip, v1, v1, v2))
-        b = _rightAngleDiff(_angleBetweenLines(tip, v1m, v1m, v2m))
-        if a < b and _isLineInMask(tip, v1, geo.wingMask):
-            return [(c, (tip, v1))]
-        if a > b and _isLineInMask(tip, v1m, geo.wingMask):
-            return [(e, (tip, v1m))]
-        if a < b:
-            return [(c, (tip, v1))]
-        if a > b:
-            return [(e, (tip, v1m))]
-        return []
-    if sector == 1:
-        a = _rightAngleDiff(_angleBetweenLines(tip, v1m, v1m, v2m))
-        b = _rightAngleDiff(_angleBetweenLines(tip, v2, v2, v1))
-        if a < b and _isLineInMask(tip, v1m, geo.wingMask):
-            return [(e, (tip, v1m))]
-        if a > b and _isLineInMask(tip, v2, geo.wingMask):
-            return [(d, (tip, v2))]
-        if a < b:
-            return [(e, (tip, v1m))]
-        if a > b:
-            return [(d, (tip, v2))]
-        return []
-    if sector == 2:
-        a = _rightAngleDiff(_angleBetweenLines(tip, v2, v2, v1))
-        b = _rightAngleDiff(_angleBetweenLines(tip, v2m, v2m, v1m))
-        if a < b and _isLineInMask(tip, v2, geo.wingMask):
-            return [(d, (tip, v2))]
-        if a > b and _isLineInMask(tip, v2m, geo.wingMask):
-            return [(f, (tip, v2m))]
-        # neither line runs through the wing: take the better aligned vertex anyway
-        # (as in the other sectors; the original raised a NameError here)
-        if a < b:
-            return [(d, (tip, v2))]
-        if a > b:
-            return [(f, (tip, v2m))]
-        return []
-    if sector == 3:
-        a = _rightAngleDiff(_angleBetweenLines(tip, v2m, v2m, v1m))
-        b = _rightAngleDiff(_angleBetweenLines(tip, v1, v1, v2))
-        if a < b and _isLineInMask(tip, v2m, geo.wingMask):
-            return [(f, (tip, v2m))]
-        if a > b and _isLineInMask(tip, v1, geo.wingMask):
-            return [(c, (tip, v1))]
-        if a < b:
-            return [(f, (tip, v2m))]
-        if a > b:
-            return [(c, (tip, v1))]
-        return []
-
-    # LEGACY: the sector bounds are not wrapped to +-pi, so the tip angle can fall outside
-    # of all sectors (sector None)
     for idx in order:
         if _isLineInMask(tip, geo.vertices[idx], geo.wingMask):
             return [(dists[idx], (tip, geo.vertices[idx]))]
-    idx = np.argmin(dists)
-    return [(dists[idx], (tip, geo.vertices[idx]))]
+    return []
+
+
+def _axisAngle(tip, vertices, idx):
+    """Angle between the line tip-vertex and the ellipse axis the vertex belongs to."""
+    other = {0: 1, 1: 0, 2: 3, 3: 2}[idx]
+    return _angleBetweenLines(tip, vertices[idx], vertices[idx], vertices[other])
 
 
 def _distance(p1, p2):
@@ -381,11 +335,22 @@ def _tipAngle(point, center):
     return math.atan2(point[1] - center[1], point[0] - center[0])
 
 
-def _closestSector(angle, sectorBoundaries):
-    for i, (start, end) in enumerate(sectorBoundaries):
-        if start <= angle <= end:
-            return i
-    return None
+def _sector(tipAngle, axisAngle):
+    """
+    Sector (0 to 3) of a tip around the body.
+
+    The sectors are the four quarters centred on the directions axisAngle + k 90 deg
+    (k = 0 to 3), i.e. around the end points of the two ellipse axes. The angle
+    difference is wrapped to +-pi, so every tip falls into exactly one sector.
+    """
+    delta = (tipAngle - axisAngle + math.pi) % (2 * math.pi) - math.pi
+    if -math.pi / 4 <= delta <= math.pi / 4:
+        return 0
+    if math.pi / 4 < delta <= 3 * math.pi / 4:
+        return 1
+    if -3 * math.pi / 4 <= delta < -math.pi / 4:
+        return 3
+    return 2
 
 
 def _angleBetweenLines(p1, p2, p3, p4):
