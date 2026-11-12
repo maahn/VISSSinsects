@@ -15,7 +15,7 @@ def config():
     return readSettings(os.path.join(REPO_ROOT, "config", "auwald_insects.yaml"))
 
 
-def detections(FWL, bodyLength, blur=20.0, Dmax=100.0, area=5000.0):
+def detections(FWL, bodyLength, blur=150.0, Dmax=100.0, area=5000.0):
     n = len(FWL)
     return xr.Dataset(
         {
