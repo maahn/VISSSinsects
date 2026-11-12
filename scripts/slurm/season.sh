@@ -1,0 +1,38 @@
+#!/bin/bash
+# Process the Auwald insect season, one array task per day:
+# detect -> track -> match -> level3.
+#
+#   sbatch scripts/slurm/season.sh                 # whole season (20240611 + 0..120 days)
+#   sbatch --array=82 scripts/slurm/season.sh      # one day (test)
+#
+#SBATCH --job-name=insects
+#SBATCH --partition=pq2
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=64
+#SBATCH --mem=400G
+#SBATCH --array=0-120
+#SBATCH --output=/projekt1/ag_maahn/data_obs_nobackup/auwald/insects_v2/logs/slurm-%A_%a.out
+
+REPO=/home/mmaahn/projectsSrv/VISSSinsects2
+SETTINGS=$REPO/config/auwald_insects.yaml
+START=20240611
+JOBS=${SLURM_CPUS_PER_TASK:-16}
+
+# VISSSlib with the detection hooks (branch insect-hooks)
+export PYTHONPATH=$REPO/src:/home/mmaahn/projectsSrv/VISSSlib/.claude/worktrees/insect-hooks/src
+# one OpenCV/BLAS thread per worker process
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+PYTHON=/projekt4/ag_maahn/mmaahn/miniforge/envs/py313/bin/python
+
+DAY=$(date -u -d "$START + ${SLURM_ARRAY_TASK_ID:-0} days" +%Y%m%d)
+echo "$(date -u) host $(hostname) day $DAY jobs $JOBS"
+echo "visssinsects $(git -C $REPO rev-parse --short HEAD)," \
+    "VISSSlib $(git -C /home/mmaahn/projectsSrv/VISSSlib/.claude/worktrees/insect-hooks rev-parse --short HEAD)"
+
+cd $REPO
+for STEP in detect track match level3; do
+    echo "$(date -u) start $STEP"
+    $PYTHON -m visssinsects $STEP $SETTINGS $DAY --jobs $JOBS || echo "$(date -u) FAILED $STEP $DAY"
+done
+echo "$(date -u) done $DAY"
