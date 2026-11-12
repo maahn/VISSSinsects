@@ -206,12 +206,35 @@ subtraction and filters changed since 2024). Differences must be small or explai
   intermediate `level1group.nc` had 2,393 groups on 16 June, but from only 64 of 144 intervals: the old Level 0
   dropped most of the busy night intervals, and the old Level 3 then used only the frames its grouping selected.
   Per observed interval, old ~37 groups vs. new ~54 insects.
-- **Still to fix before seasonal processing:**
-  - Tracks are cut at the 10-min file boundaries → stitch across files.
-  - Several simultaneous fragments of one insect become separate tracks.
-  - `maxFrameGap = 5` frames (36 ms) splits flickering, defocused insects. Track count vs. gap on 16 June (leader):
-    5 → 2,579, 20 → 2,110, 140 (1 s) → 1,565, 700 → 1,020.
-  - Choose the gap from image crops of short tracks and justify it.
+- Issues found (solved in 4e): tracks cut at the 10-min file boundaries, fragments of one insect as separate tracks,
+  `maxFrameGap = 5` frames (36 ms) splitting flickering, defocused insects.
+
+## 4e. Level 2 refinements: frame gap, file boundaries, fragments
+
+- **Frame gap = 140 frames (1 s) with position limit.** The time gaps between consecutive detections have no sharp
+  break (flat in log(gap) beyond ~10 frames, tracks 8323/7615/7409/7169/6699 for a gap of 5/20/40/140/700 on 16 June),
+  but the position does. Share of detection pairs closer than 150 px: 95 % (2-5 frames apart), 71 % (6-10), 51 % (11-20),
+  43 % (21-40), 25 % (41-140), 14 % (141-700); random pairs of positions: 5 %. Corrected for chance, 86 % (21-40) and
+  72 % (41-140) of the close pairs are the same insect, 58 % beyond 140. A displacement limit `maxDriftPx = 150` replaces
+  `maxJumpPx * gap` (would allow the whole image after 7 frames) and a gap penalty (`gapWeight`) prefers recently seen
+  tracks. The position check also applies when only one track is open (before, one detection and one open track always
+  joined): 1 % of the consecutive-frame pairs of the old tracks are 350-750 px apart (mostly two identical-looking blurry
+  blobs in consecutive frames) and are now separate tracks.
+- **Stitching over file boundaries** (`tracking.stitchFiles`, run by `track` after the per-file tracking): same cost as
+  inside a file for tracks that end/start within `maxFrameGap` frames over the boundary; global id `YYYYMMDD-HHMMSS_camera_n`
+  in `track_global` (a file alone has its own ids). Level 3 joins match rows that share a global id (`insectTable`).
+  Effect is tiny: only 0-6 detections per camera and day are within 140 frames of a file boundary and 0-3 tracks per
+  day are joined, because tracks last ~0.3 s. Day boundaries are not stitched.
+- **Fragments.** 4-5 % of the frames have more than one detection; in half of those the closest boxes are <= 10 px apart
+  (wing/body pieces, all 32 inspected crops are one insect). Detections of one frame with boxes closer than
+  `mergeDistancePx = 10` are one object in the tracking. Tracks sharing >= 3 frames (>= 50 % of the shorter one) with a
+  median separation <= 100 px are merged (separation is bimodal, 20-80 px vs > 300 px). Together 17 % of the tracks
+  disappear (same-frame merge 16.6 %, parallel merge another 0.5 %).
+- **Result** (insects, 16 June / 20 Aug; fraction >= 7 frames; sharp and >= 7 frames): before 7578 / 4275, 44 / 43 %,
+  563 / 359; all fixes 6660 / 3133, 41 / 47 %, 449 / 278. Matched pairs 500 / 125 -> 434 / 101. The new code with the old
+  parameters (gap 5, position check only) has 8668 / 4399, gap 140 alone 8009 / 3806, stitching alone 8668 / 4398,
+  fragments alone 7242 / 3613.
+- Not yet explained: many tracks of 2 detections consist of two identical-looking blobs 350-750 px apart in consecutive frames.
 
 ## 5. Decisions (agreed 2026-11-12)
 
