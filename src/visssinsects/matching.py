@@ -207,9 +207,7 @@ def matchDetections(leader, follower, config, interval):
     disputedPairs = {
         (int(lDat.pid.values[i]), int(fDat.pid.values[j])) for i, j in disputed
     }
-    isDisputed = [
-        (int(a), int(b)) in disputedPairs for a, b in zip(lPid, fPid)
-    ]
+    isDisputed = [(int(a), int(b)) in disputedPairs for a, b in zip(lPid, fPid)]
     return pairs[~np.array(isDisputed, dtype=bool)].reset_index(drop=True), offset
 
 
@@ -233,9 +231,12 @@ def buildInsects(leaderTracks, followerTracks, matchedTracks):
     """
     matchedL = set(matchedTracks["leader_track"])
     matchedF = set(matchedTracks["follower_track"])
-    rows = [tuple(r) for r in matchedTracks[
-        ["leader_track", "follower_track", "n_pairs"]
-    ].itertuples(index=False)]
+    rows = [
+        tuple(r)
+        for r in matchedTracks[
+            ["leader_track", "follower_track", "n_pairs"]
+        ].itertuples(index=False)
+    ]
     rows += [(int(t), -1, 0) for t in sorted(set(leaderTracks) - matchedL)]
     rows += [(-1, int(t), 0) for t in sorted(set(followerTracks) - matchedF)]
     return pd.DataFrame(rows, columns=["leader_track", "follower_track", "n_pairs"])
@@ -275,9 +276,7 @@ def matchFile(leaderFile, followerFile, interval, config, skipExisting=True):
             data[role] = ds.load()
     tracks = {
         role: (
-            np.array([], dtype=int)
-            if dat is None
-            else dat["track"].values.astype(int)
+            np.array([], dtype=int) if dat is None else dat["track"].values.astype(int)
         )
         for role, dat in data.items()
     }
@@ -285,11 +284,19 @@ def matchFile(leaderFile, followerFile, interval, config, skipExisting=True):
         return None
 
     pairs = pd.DataFrame(
-        columns=["leader_pid", "follower_pid", "score", "leader_track", "follower_track"]
+        columns=[
+            "leader_pid",
+            "follower_pid",
+            "score",
+            "leader_track",
+            "follower_track",
+        ]
     )
     offset = None
     if len(tracks["leader"]) > 0 and len(tracks["follower"]) > 0:
-        pairs, offset = matchDetections(data["leader"], data["follower"], config, interval)
+        pairs, offset = matchDetections(
+            data["leader"], data["follower"], config, interval
+        )
     matchedTracks = resolveTrackPairs(
         pairs["leader_track"],
         pairs["follower_track"],
@@ -329,7 +336,9 @@ def matchFile(leaderFile, followerFile, interval, config, skipExisting=True):
     out["insect_follower_track"].attrs["comment"] = "-1: not seen by the follower"
     out.attrs["interval"] = str(interval)
     out.attrs["capture_id_offset"] = -999 if offset is None else offset
-    out.attrs["leader_file"] = "" if leaderFile is None else os.path.basename(leaderFile)
+    out.attrs["leader_file"] = (
+        "" if leaderFile is None else os.path.basename(leaderFile)
+    )
     out.attrs["follower_file"] = (
         "" if followerFile is None else os.path.basename(followerFile)
     )

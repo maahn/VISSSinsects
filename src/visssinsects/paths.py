@@ -13,7 +13,8 @@ import re
 import pandas as pd
 
 # file names of the products, e.g. level2track_V0.1.0_auwald_leader_20240616-000000.nc
-_reStamp = re.compile(r"_(?P<stamp>\d{8}(?:-\d{6})?)\.nc$")
+_reStamp = re.compile(r"_(?P<stamp>\d{8}(?:-\d{6})?)\.nc(?P<suffix>.*)$")
+_STATUS = {"": "ok", ".nodata": "nodata", ".broken.txt": "broken"}
 
 
 def levelDir(config, level, day):
@@ -93,7 +94,7 @@ def intervalOf(time, graceSeconds=5):
     return (time + pd.Timedelta(seconds=graceSeconds)).floor("10min")
 
 
-def listIntervalFiles(config, level, camera, day):
+def listIntervalFiles(config, level, camera, day, includeStatus=False):
     """
     List the product files of one camera for one day.
 
@@ -107,20 +108,26 @@ def listIntervalFiles(config, level, camera, day):
         Camera name (``config.leader`` or ``config.follower``).
     day : str
         Day as YYYYMMDD.
+    includeStatus : bool, optional
+        Also list the VISSSlib placeholder files ``*.nc.nodata`` (processed, no
+        particles) and ``*.nc.broken.txt`` (processing failed).
 
     Returns
     -------
     pandas.DataFrame
-        Columns ``interval`` (see `intervalOf`) and ``fname``; netCDF files only,
-        sorted by time (files of VISSSlib flagged as ``nodata`` or ``broken`` are not
-        listed).
+        Columns ``interval`` (see `intervalOf`), ``fname`` and ``status`` ("ok",
+        "nodata" or "broken"), sorted by time. Without ``includeStatus`` only the
+        netCDF files are listed.
     """
-    pattern = os.path.join(levelDir(config, level, day), f"{level}_*{camera}*_*.nc")
+    pattern = os.path.join(levelDir(config, level, day), f"{level}_*{camera}*_*.nc*")
     rows = []
     for fname in sorted(glob.glob(pattern)):
         match = _reStamp.search(fname)
         if match is None:
             continue
+        status = _STATUS.get(match.group("suffix"))
+        if status is None or (status != "ok" and not includeStatus):
+            continue
         time = pd.to_datetime(match.group("stamp"), format="%Y%m%d-%H%M%S")
-        rows.append({"interval": intervalOf(time), "fname": fname})
-    return pd.DataFrame(rows, columns=["interval", "fname"])
+        rows.append({"interval": intervalOf(time), "fname": fname, "status": status})
+    return pd.DataFrame(rows, columns=["interval", "fname", "status"])

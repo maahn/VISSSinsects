@@ -65,3 +65,13 @@ insects:
     delta: {Z: 0.5, Y: 0.5, H: 1, T: 0.00714, I: 1}
     # pairs of detections with a joint probability below this are never matched
     minProbability: 1.0e-10
+  # Level 3: one row per insect (visssinsects.level3)
+  level3:
+    # level 3 criterion of the paper: at least this many frames
+    minFramesLevel3: 7
+    # forewing lengths above this [mm] are not plausible (body/wing split errors) and ignored
+    maxFWL: 25
+    # sharp = median blur of the track >= minBlur (VISSSlib blur measure; see PLAN for the distribution)
+    minBlur: 10
+    # Mazon et al. 2020: ln(W[mg]) = slope * ln(FWL[mm]) + intercept
+    biomass: {slope: 1.89329, intercept: -2.40998}

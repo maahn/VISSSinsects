@@ -138,15 +138,21 @@ def _matchOne(configFile, outdir, lFile, fFile, interval, force):
 def runMatch(config, configFile, outdir, case, jobs, force):
     """Level 2.5: match leader and follower tracks of every 10-min interval."""
     tabs = _intervalPairs(config, "level2track", case)
-    lTab = tabs["leader"].drop_duplicates("interval", keep="last").set_index("interval")
-    fTab = (
-        tabs["follower"].drop_duplicates("interval", keep="last").set_index("interval")
-    )
-    intervals = lTab.index.intersection(fTab.index)
-    print(f"{case}: matching {len(intervals)} intervals with both cameras")
+    lTab, fTab = [
+        tabs[role].drop_duplicates("interval", keep="last").set_index("interval")
+        for role in ("leader", "follower")
+    ]
+    # intervals seen by one camera only are processed too: their tracks are insects
+    intervals = lTab.index.union(fTab.index)
+    print(f"{case}: matching {len(intervals)} intervals")
     Parallel(n_jobs=jobs)(
         delayed(_matchOne)(
-            configFile, outdir, lTab.loc[i, "fname"], fTab.loc[i, "fname"], i, force
+            configFile,
+            outdir,
+            lTab["fname"].get(i),
+            fTab["fname"].get(i),
+            i,
+            force,
         )
         for i in intervals
     )
