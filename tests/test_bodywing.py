@@ -72,16 +72,12 @@ def _geometry(wingMask):
     return bodywing._WingGeometry((50.0, 50.0), 0.0, vertices, wingMask)
 
 
-@pytest.mark.parametrize("tipFunc", ["A", "B"])
-def test_left_sector_without_wing_line_gives_a_line(tipFunc):
+def test_left_sector_without_wing_line_gives_a_line():
     """Tip left of the body, no line in the wing mask: nearest aligned vertex is used."""
     geo = _geometry(np.zeros((100, 100), np.uint8))
     tip = (5, 48)
     dists = [bodywing._distance(tip, v) for v in geo.vertices]
-    if tipFunc == "A":
-        lines = bodywing._linesForTipA(geo, tip, dists, np.argsort(dists))
-    else:
-        lines = bodywing._linesForTipB(geo, (0, 0), tip, dists, np.argsort(dists))
+    lines = bodywing._linesForTip(geo, tip, dists)
     assert len(lines) == 1
     length, (start, end) = lines[0]
     assert start == tip
@@ -89,16 +85,33 @@ def test_left_sector_without_wing_line_gives_a_line(tipFunc):
 
 
 @pytest.mark.parametrize("tip", [(95, 52), (45, 95), (5, 48), (55, 5), (90, 90)])
-@pytest.mark.parametrize("which", ["A", "B"])
-def test_line_length_belongs_to_line_end_points(tip, which):
+def test_line_length_belongs_to_line_end_points(tip):
     """Whatever branch is taken, the stored length is the length of the stored line."""
     geo = _geometry(np.zeros((100, 100), np.uint8))
     dists = [bodywing._distance(tip, v) for v in geo.vertices]
-    order = np.argsort(dists)
-    if which == "A":
-        lines = bodywing._linesForTipA(geo, tip, dists, order)
-    else:
-        lines = bodywing._linesForTipB(geo, (0, 0), tip, dists, order)
+    lines = bodywing._linesForTip(geo, tip, dists)
     assert lines
     for length, (start, end) in lines:
         assert length == pytest.approx(bodywing._distance(start, end))
+
+
+def test_second_tip_uses_its_own_mask_tests_and_start_point():
+    """Evaluating tip 2 gives lines that start at tip 2 and are tested for tip 2."""
+    mask = np.zeros((100, 100), np.uint8)
+    # horizontal strip of wing from the left tip to the left end of the major axis
+    mask[45:55, 0:25] = 255
+    geo = _geometry(mask)
+    tip = (3, 50)
+    dists = [bodywing._distance(tip, v) for v in geo.vertices]
+    ((length, (start, end)),) = bodywing._linesForTip(geo, tip, dists)
+    assert start == tip and end == (20, 50)
+    assert length == pytest.approx(17.0)
+
+
+def test_same_axis_branch_stops_at_first_valid_line():
+    """Two nearest vertices on one axis: only the closest valid vertex is returned."""
+    mask = np.full((100, 100), 255, np.uint8)
+    geo = _geometry(mask)
+    tip = (50, 20)  # above the body, nearest are the minor axis vertices
+    dists = [bodywing._distance(tip, v) for v in geo.vertices]
+    assert len(bodywing._linesForTip(geo, tip, dists)) == 1

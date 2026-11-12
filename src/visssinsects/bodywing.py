@@ -258,13 +258,12 @@ def _forewing(wingContours, geometry, slope):
         tip1, tip2 = tips
         distsA = [_distance(tip1, v) for v in vertices]
         distsB = [_distance(tip2, v) for v in vertices]
-        orderA = np.argsort(distsA)
         # the tip with the larger summed distance to the four vertices (the one farther
         # from the body) is evaluated
         if sum(distsA) > sum(distsB):
-            lines.extend(_linesForTipA(geometry, tip1, distsA, orderA))
+            lines.extend(_linesForTip(geometry, tip1, distsA))
         else:
-            lines.extend(_linesForTipB(geometry, tip1, tip2, distsB, orderA))
+            lines.extend(_linesForTip(geometry, tip2, distsB))
 
     # keep only lines that are (again) mostly inside the wing mask
     validLines = [
@@ -293,9 +292,9 @@ def _farthestPair(hullPoints):
     return tuple(int(x) for x in hullPoints[i]), tuple(int(x) for x in hullPoints[j])
 
 
-def _linesForTipA(geo, tip1, dists, orderA):
+def _linesForTip(geo, tip, dists):
     """
-    Candidate wing lines (length, (tip, vertex)) if the first tip is the evaluated one.
+    Candidate wing lines (length, (tip, vertex)) for the wing tip that is evaluated.
 
     The four vertices are indexed 0 to 3 (major axis end 1, 2, minor axis end 1, 2).
     If the two closest vertices lie on the same axis, the closest vertex whose line runs
@@ -308,150 +307,69 @@ def _linesForTipA(geo, tip1, dists, orderA):
 
     if list(order[:2]) in _SAME_AXIS_PAIRS:
         for idx in order:
-            if _isLineInMask(tip1, geo.vertices[idx], geo.wingMask):
-                return [(dists[idx], (tip1, geo.vertices[idx]))]
+            if _isLineInMask(tip, geo.vertices[idx], geo.wingMask):
+                return [(dists[idx], (tip, geo.vertices[idx]))]
         return []
 
-    sector = _closestSector(_tipAngle(tip1, geo.center), geo.sectors)
+    sector = _closestSector(_tipAngle(tip, geo.center), geo.sectors)
     if sector == 0:
-        a = _rightAngleDiff(_angleBetweenLines(tip1, v1, v1, v2))
-        b = _rightAngleDiff(_angleBetweenLines(tip1, v1m, v1m, v2m))
-        if a < b and _isLineInMask(tip1, v1, geo.wingMask):
-            return [(c, (tip1, v1))]
-        if a > b and _isLineInMask(tip1, v1m, geo.wingMask):
-            return [(e, (tip1, v1m))]
+        a = _rightAngleDiff(_angleBetweenLines(tip, v1, v1, v2))
+        b = _rightAngleDiff(_angleBetweenLines(tip, v1m, v1m, v2m))
+        if a < b and _isLineInMask(tip, v1, geo.wingMask):
+            return [(c, (tip, v1))]
+        if a > b and _isLineInMask(tip, v1m, geo.wingMask):
+            return [(e, (tip, v1m))]
         if a < b:
-            return [(c, (tip1, v1))]
+            return [(c, (tip, v1))]
         if a > b:
-            return [(e, (tip1, v1m))]
+            return [(e, (tip, v1m))]
         return []
     if sector == 1:
-        a = _rightAngleDiff(_angleBetweenLines(tip1, v1m, v1m, v2m))
-        b = _rightAngleDiff(_angleBetweenLines(tip1, v2, v2, v1))
-        if a < b and _isLineInMask(tip1, v1m, geo.wingMask):
-            return [(e, (tip1, v1m))]
-        if a > b and _isLineInMask(tip1, v2, geo.wingMask):
-            return [(d, (tip1, v2))]
+        a = _rightAngleDiff(_angleBetweenLines(tip, v1m, v1m, v2m))
+        b = _rightAngleDiff(_angleBetweenLines(tip, v2, v2, v1))
+        if a < b and _isLineInMask(tip, v1m, geo.wingMask):
+            return [(e, (tip, v1m))]
+        if a > b and _isLineInMask(tip, v2, geo.wingMask):
+            return [(d, (tip, v2))]
         if a < b:
-            return [(e, (tip1, v1m))]
+            return [(e, (tip, v1m))]
         if a > b:
-            return [(d, (tip1, v2))]
+            return [(d, (tip, v2))]
         return []
     if sector == 2:
-        a = _rightAngleDiff(_angleBetweenLines(tip1, v2, v2, v1))
-        b = _rightAngleDiff(_angleBetweenLines(tip1, v2m, v2m, v1m))
-        if a < b and _isLineInMask(tip1, v2, geo.wingMask):
-            return [(d, (tip1, v2))]
-        if a > b and _isLineInMask(tip1, v2m, geo.wingMask):
-            return [(f, (tip1, v2m))]
+        a = _rightAngleDiff(_angleBetweenLines(tip, v2, v2, v1))
+        b = _rightAngleDiff(_angleBetweenLines(tip, v2m, v2m, v1m))
+        if a < b and _isLineInMask(tip, v2, geo.wingMask):
+            return [(d, (tip, v2))]
+        if a > b and _isLineInMask(tip, v2m, geo.wingMask):
+            return [(f, (tip, v2m))]
         # neither line runs through the wing: take the better aligned vertex anyway
         # (as in the other sectors; the original raised a NameError here)
         if a < b:
-            return [(d, (tip1, v2))]
+            return [(d, (tip, v2))]
         if a > b:
-            return [(f, (tip1, v2m))]
+            return [(f, (tip, v2m))]
         return []
     if sector == 3:
-        a = _rightAngleDiff(_angleBetweenLines(tip1, v2m, v2m, v1m))
-        b = _rightAngleDiff(_angleBetweenLines(tip1, v1, v1, v2))
-        if a < b and _isLineInMask(tip1, v2m, geo.wingMask):
-            return [(f, (tip1, v2m))]
-        if a > b and _isLineInMask(tip1, v1, geo.wingMask):
-            return [(c, (tip1, v1))]
+        a = _rightAngleDiff(_angleBetweenLines(tip, v2m, v2m, v1m))
+        b = _rightAngleDiff(_angleBetweenLines(tip, v1, v1, v2))
+        if a < b and _isLineInMask(tip, v2m, geo.wingMask):
+            return [(f, (tip, v2m))]
+        if a > b and _isLineInMask(tip, v1, geo.wingMask):
+            return [(c, (tip, v1))]
         if a < b:
-            return [(f, (tip1, v2m))]
+            return [(f, (tip, v2m))]
         if a > b:
-            return [(c, (tip1, v1))]
+            return [(c, (tip, v1))]
         return []
 
     # LEGACY: the sector bounds are not wrapped to +-pi, so the tip angle can fall outside
     # of all sectors (sector None)
-    for idx in orderA:
-        if _isLineInMask(tip1, geo.vertices[idx], geo.wingMask):
-            return [(dists[idx], (tip1, geo.vertices[idx]))]
+    for idx in order:
+        if _isLineInMask(tip, geo.vertices[idx], geo.wingMask):
+            return [(dists[idx], (tip, geo.vertices[idx]))]
     idx = np.argmin(dists)
-    return [(dists[idx], (tip1, geo.vertices[idx]))]
-
-
-def _linesForTipB(geo, tip1, tip2, dists, orderA):
-    """
-    Candidate wing lines if the second tip is the evaluated one.
-
-    Same logic as `_linesForTipA`, but the legacy code is a copy with several copy and
-    paste differences, which are reproduced.
-    """
-    c, d, e, f = dists
-    v1, v2, v1m, v2m = geo.vertices
-    order = np.argsort(dists)
-
-    if list(order[:2]) in _SAME_AXIS_PAIRS:
-        # LEGACY: no ``break`` (unlike tip 1), so every vertex with a line in the wing
-        # mask is added, up to four lines per tip. Lines outside the mask are dropped.
-        return [
-            (dists[idx], (tip2, geo.vertices[idx]))
-            for idx in order
-            if _isLineInMask(tip2, geo.vertices[idx], geo.wingMask)
-        ]
-
-    sector = _closestSector(_tipAngle(tip2, geo.center), geo.sectors)
-    if sector == 0:
-        a = _rightAngleDiff(_angleBetweenLines(tip2, v1, v1, v2))
-        b = _rightAngleDiff(_angleBetweenLines(tip2, v1m, v1m, v2m))
-        # LEGACY: mask tests use tip1 instead of tip2 in several places below, and the
-        # first branch stores tip1 as the line start
-        if a < b and _isLineInMask(tip2, v1, geo.wingMask):
-            return [(c, (tip1, v1))]
-        if a > b and _isLineInMask(tip1, v1m, geo.wingMask):
-            return [(e, (tip2, v1m))]
-        if a < b:
-            return [(c, (tip2, v1))]
-        if a > b:
-            return [(e, (tip2, v1m))]
-        return []
-    if sector == 1:
-        a = _rightAngleDiff(_angleBetweenLines(tip2, v1m, v1m, v2m))
-        b = _rightAngleDiff(_angleBetweenLines(tip2, v2, v2, v1))
-        if a < b and _isLineInMask(tip1, v1m, geo.wingMask):
-            return [(e, (tip2, v1m))]
-        if a > b and _isLineInMask(tip1, v2, geo.wingMask):
-            return [(d, (tip2, v2))]
-        if a < b:
-            return [(e, (tip2, v1m))]
-        if a > b:
-            return [(d, (tip2, v2))]
-        return []
-    if sector == 2:
-        a = _rightAngleDiff(_angleBetweenLines(tip2, v2, v2, v1))
-        b = _rightAngleDiff(_angleBetweenLines(tip2, v2m, v2m, v1m))
-        if a < b and _isLineInMask(tip2, v2, geo.wingMask):
-            return [(d, (tip2, v2))]
-        if a > b and _isLineInMask(tip2, v2m, geo.wingMask):
-            return [(f, (tip2, v2m))]
-        if a < b:
-            return [(d, (tip2, v2))]
-        if a > b:
-            return [(f, (tip2, v2m))]
-        return []
-    if sector == 3:
-        a = _rightAngleDiff(_angleBetweenLines(tip2, v2m, v2m, v1m))
-        b = _rightAngleDiff(_angleBetweenLines(tip2, v1, v1, v2))
-        if a < b and _isLineInMask(tip2, v2m, geo.wingMask):
-            return [(f, (tip2, v2m))]
-        if a > b and _isLineInMask(tip1, v1, geo.wingMask):
-            return [(c, (tip2, v1))]
-        if a < b:
-            return [(f, (tip2, v2m))]
-        if a > b:
-            return [(c, (tip2, v1))]
-        return []
-
-    # LEGACY: sector None. The loop runs over the vertex order of tip 1 (sorted_a_indices)
-    # although distances and line start belong to tip 2.
-    for idx in orderA:
-        if _isLineInMask(tip2, geo.vertices[idx], geo.wingMask):
-            return [(dists[idx], (tip2, geo.vertices[idx]))]
-    idx = np.argmin(dists)
-    return [(dists[idx], (tip2, geo.vertices[idx]))]
+    return [(dists[idx], (tip, geo.vertices[idx]))]
 
 
 def _distance(p1, p2):
