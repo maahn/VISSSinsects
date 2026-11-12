@@ -95,6 +95,9 @@ def resolveTrackPairs(leaderTrack, followerTrack, score, minMatchedFrames):
 def _prepare(dat, fileStart):
     """Slim, time-sorted dataset with the dimension ``fpid`` as used by VISSSlib."""
     dat = dat[_MATCH_VARIABLES].isel(pid=np.argsort(dat["capture_time"].values))
+    # pid is a coordinate in VISSSlib's output and identical values are not repeated per
+    # camera, so the detection number is carried as a data variable
+    dat["det_id"] = (("pid",), dat["pid"].values)
     dat["file_starttime"] = xr.DataArray(
         [np.datetime64(fileStart, "ns")] * dat.sizes["pid"], coords=[dat.pid]
     )
@@ -192,8 +195,8 @@ def matchDetections(leader, follower, config, interval):
     if matched is None:
         return empty, offset
 
-    lPid = matched["pid"].sel(camera=config.leader).values
-    fPid = matched["pid"].sel(camera=config.follower).values
+    lPid = matched["det_id"].sel(camera=config.leader).values
+    fPid = matched["det_id"].sel(camera=config.follower).values
     pairs = pd.DataFrame(
         {
             "leader_pid": lPid,

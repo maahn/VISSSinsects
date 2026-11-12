@@ -39,7 +39,7 @@ def biomass(FWL, config):
     FWL = np.asarray(FWL, dtype=float)
     with np.errstate(divide="ignore", invalid="ignore"):
         mass = np.exp(coeff.slope * np.log(FWL) + coeff.intercept)
-    return np.where(np.isfinite(mass), mass, np.nan)[()]
+    return np.where(np.isfinite(FWL) & (FWL > 0), mass, np.nan)[()]
 
 
 def insectFeatures(detections, nFrames, config):

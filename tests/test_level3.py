@@ -1,0 +1,71 @@
+"""Level 3 features with synthetic detections."""
+
+import os
+
+import numpy as np
+import pytest
+import xarray as xr
+
+from visssinsects import level3
+from visssinsects.config import REPO_ROOT, readSettings
+
+
+@pytest.fixture(scope="module")
+def config():
+    return readSettings(os.path.join(REPO_ROOT, "config", "auwald_insects.yaml"))
+
+
+def detections(FWL, bodyLength, blur=20.0, Dmax=100.0, area=5000.0):
+    n = len(FWL)
+    return xr.Dataset(
+        {
+            "Dmax": (("pid",), np.full(n, Dmax)),
+            "area": (("pid",), np.full(n, area)),
+            "blur": (("pid",), np.full(n, blur)),
+            "FWL": (("pid",), np.asarray(FWL, dtype=float)),
+            "body_length": (("pid",), np.asarray(bodyLength, dtype=float)),
+            "capture_time": (
+                ("pid",),
+                np.datetime64("2024-06-16T12:00:00", "ns")
+                + np.arange(n) * np.timedelta64(7, "ms"),
+            ),
+        }
+    )
+
+
+def test_biomass_formula_and_no_default(config):
+    # ln W = 1.89329 ln(5) - 2.40998
+    assert level3.biomass(5.0, config) == pytest.approx(
+        np.exp(1.89329 * np.log(5.0) - 2.40998)
+    )
+    res = level3.biomass(np.array([np.nan, 0.0, 5.0]), config)
+    assert np.isnan(res[0]) and np.isnan(res[1]) and np.isfinite(res[2])
+
+
+def test_features_max_over_finite_values(config):
+    det = detections([np.nan, 4.0, 6.0, 30.0], [np.nan, 2.0, 3.0, np.nan])
+    feat = level3.insectFeatures([det], [4], config)
+    assert feat["FWL"] == 6.0  # 30 mm is above maxFWL
+    assert feat["body_length"] == 3.0
+    assert feat["biomass_mg"] == pytest.approx(level3.biomass(6.0, config))
+    assert feat["Dmax_max"] == pytest.approx(100 * config.calibration.slope)
+    assert feat["area_median"] == pytest.approx(5000 * config.calibration.slope**2)
+    assert not feat["enough_frames"]
+    assert feat["sharp"]
+
+
+def test_features_without_fwl_has_no_biomass(config):
+    det = detections([np.nan] * 8, [np.nan] * 8, blur=1.0)
+    feat = level3.insectFeatures([det], [8], config)
+    assert np.isnan(feat["FWL"]) and np.isnan(feat["biomass_mg"])
+    assert np.isnan(feat["body_length"])
+    assert feat["enough_frames"]
+    assert not feat["sharp"]
+
+
+def test_features_two_cameras_use_max_frames(config):
+    a = detections([3.0, 3.0], [1.0, 1.0])
+    b = detections([5.0] * 7, [2.0] * 7)
+    feat = level3.insectFeatures([a, b], [2, 7], config)
+    assert feat["n_frames"] == 7 and feat["enough_frames"]
+    assert feat["FWL"] == 5.0
