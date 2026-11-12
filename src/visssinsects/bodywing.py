@@ -332,19 +332,16 @@ def _linesForTipA(geo, tip1, dists, orderA):
             return [(e, (tip1, v1m))]
         if a > b and _isLineInMask(tip1, v2, geo.wingMask):
             return [(d, (tip1, v2))]
-        # LEGACY: distance and vertex do not belong together in the two fall backs below
-        # (dist to vertex2 with vertex1min, and the other way round)
         if a < b:
-            return [(d, (tip1, v1m))]
+            return [(e, (tip1, v1m))]
         if a > b:
-            return [(e, (tip1, v2))]
+            return [(d, (tip1, v2))]
         return []
     if sector == 2:
         a = _rightAngleDiff(_angleBetweenLines(tip1, v2, v2, v1))
         b = _rightAngleDiff(_angleBetweenLines(tip1, v2m, v2m, v1m))
         if a < b and _isLineInMask(tip1, v2, geo.wingMask):
-            # LEGACY: distance to vertex2 but vertex1min stored as end point
-            return [(d, (tip1, v1m))]
+            return [(d, (tip1, v2))]
         if a > b and _isLineInMask(tip1, v2m, geo.wingMask):
             return [(f, (tip1, v2m))]
         # neither line runs through the wing: take the better aligned vertex anyway
@@ -418,17 +415,16 @@ def _linesForTipB(geo, tip1, tip2, dists, orderA):
             return [(e, (tip2, v1m))]
         if a > b and _isLineInMask(tip1, v2, geo.wingMask):
             return [(d, (tip2, v2))]
-        # LEGACY: distance and vertex do not belong together (see tip 1)
         if a < b:
-            return [(d, (tip2, v1m))]
+            return [(e, (tip2, v1m))]
         if a > b:
-            return [(e, (tip2, v2))]
+            return [(d, (tip2, v2))]
         return []
     if sector == 2:
         a = _rightAngleDiff(_angleBetweenLines(tip2, v2, v2, v1))
         b = _rightAngleDiff(_angleBetweenLines(tip2, v2m, v2m, v1m))
         if a < b and _isLineInMask(tip2, v2, geo.wingMask):
-            return [(d, (tip2, v1m))]  # LEGACY: see tip 1
+            return [(d, (tip2, v2))]
         if a > b and _isLineInMask(tip2, v2m, geo.wingMask):
             return [(f, (tip2, v2m))]
         if a < b:

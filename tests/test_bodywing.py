@@ -86,3 +86,19 @@ def test_left_sector_without_wing_line_gives_a_line(tipFunc):
     length, (start, end) = lines[0]
     assert start == tip
     assert length == pytest.approx(bodywing._distance(start, end))
+
+
+@pytest.mark.parametrize("tip", [(95, 52), (45, 95), (5, 48), (55, 5), (90, 90)])
+@pytest.mark.parametrize("which", ["A", "B"])
+def test_line_length_belongs_to_line_end_points(tip, which):
+    """Whatever branch is taken, the stored length is the length of the stored line."""
+    geo = _geometry(np.zeros((100, 100), np.uint8))
+    dists = [bodywing._distance(tip, v) for v in geo.vertices]
+    order = np.argsort(dists)
+    if which == "A":
+        lines = bodywing._linesForTipA(geo, tip, dists, order)
+    else:
+        lines = bodywing._linesForTipB(geo, (0, 0), tip, dists, order)
+    assert lines
+    for length, (start, end) in lines:
+        assert length == pytest.approx(bodywing._distance(start, end))
