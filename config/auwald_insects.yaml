@@ -1,0 +1,31 @@
+# Insect processing for the Leipzig floodplain forest (LCC, "auwald") deployment, 2024-06-11 to 2024-10-09.
+# Instrument settings come from the standard VISSSlib site file named in `base`; only the
+# output paths are overridden here, so the standard snow products are never touched.
+base: /projekt1/ag_maahn/VISSS_config/auwald_v1.yaml
+
+override:
+  pathOut: /projekt1/ag_maahn/data_obs_nobackup/auwald/insects_v2/{level}
+  pathTmp: /projekt1/ag_maahn/data_obs_nobackup/auwald/insects_v2/{level}
+  pathQuicklooks: /projekt1/ag_maahn/quicklooks/auwald/insects_v2/{level}
+  # detection parameters of the original insect processing (pidetecAuwald.py / detectionlv2Auwald)
+  level1detect:
+    blurSigma: 1
+    minDmax: 15
+    minBlur: 3
+    minArea: 0
+    cannyThreshold2: 35
+    rejectBorderParticles: true  # as in the original code; the paper text claims the opposite (to be decided)
+    backSubKW:
+      dist2Threshold: 75
+      detectShadows: false
+      history: 100
+
+insects:
+  period: [20240611, 20241009]
+  # Level 0 screening reads the standard snow-processing level1detect files
+  level0:
+    standardLevel1detect: /projekt1/ag_maahn/data_obs_nobackup/auwald/visss_1.2/level1detect
+  ancillary:
+    malaise: data/ancillary/data_biomass_17102024.csv
+    weather: data/ancillary/180927-upls-31_KranWetter_1731592367_TD.xlsx
+    solarTimes: data/ancillary/2024SolarTimesLeipzig.csv

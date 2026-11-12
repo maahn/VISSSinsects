@@ -1,0 +1,12 @@
+# the paper is its own git repository (Overleaf clone)
+overleaf/
+
+__pycache__/
+*.egg-info/
+.ipynb_checkpoints/
+slurm-*.out
+*.log
+
+# processed data lives on /projekt1, never in the repo
+/output/
+legacy/outputs/level1group.nc

@@ -1,0 +1,192 @@
+# VISSS insects: plan for code clean-up and paper completion
+
+Status: proposal, 2026-11-12. Nothing has been changed yet.
+Reference for intent: `overleaf/plos_latex_template.tex` (PLOS draft, F. Addison et al.).
+
+---
+
+## 1. What exists
+
+### Paper (`overleaf/`)
+- Full draft: intro, methods (Levels 0, 1, 2, 2.5, 3), results (diel cycle, meteorology, rain, biomass vs. Malaise), conclusions.
+- **49 open review comments** (Ronny, Roel, Heike, Moritz, Max) as `\ovc{open}` todonotes, plus 4 `XXX` placeholders.
+- Acknowledgements are empty. There is no data/code availability statement, which PLOS requires.
+- Figures are loose PNGs, some of them screenshots. **No script on the server produces any final paper figure.**
+  `Diel_Cycle_*`, `NormBiomass_2Hourly_*`, `Spearman_Multi_Wind`, `Weekly_AllSeries_LogY`, `Weekly_ScatterLine_*`
+  and the rain table were most likely made on the author's laptop. Their code is lost.
+
+### Code (`/home/faddison/frezjup`, ~100 notebooks plus scripts, partly duplicated in `Final/` and `LeipzigVISSSInsectID/`)
+Documented run order (`Final/InsectId.txt`): MeteorLimits → detectionlv2 → Grouping → detectionlv3. The real chain behind the current numbers:
+
+| Paper level | Code actually used | Input → output |
+|---|---|---|
+| L0 rain/insect screening | `MeteorLimits_Auwald.ipynb` | standard `visss_1.0/level1detect` → `auwald_level0_insects_datetime.csv` |
+| L1 insect detection + body/wing split | `detectionNewBodyPart.py` (forked `VISSSlib.detection`), driven by `detectionlv2Auwald.ipynb` / `pidetecAuwald.py` | raw video → `insects/data_level1detect` (Nov 2024), `insects/data_level2detect` (Mar 2025, adds FWL, body length, …) |
+| L2 tracking + L2.5 matching + L3 features | `Auwald_Biomass.ipynb` (Mar 2026); `Untitled7.ipynb` → `level1group.nc` | `data_level2detect` → `Insect_Features.nc` (10 634 groups) |
+| Figures and statistics | missing | `Insect_Features.nc` + weather + Malaise |
+
+- Built on a **forked VISSSlib from Jan 2024** (`frezjupy/VISSSlib` @ ebd8314/107401b). It also carries modified copies
+  `detectionNew*.py`, `metadataNew.py`, `toolsNew.py`, `matchingNew.py`, `analysisNew.py`, … (~14.6k lines,
+  mostly duplicated VISSSlib). Current VISSSlib has moved on a lot (config-driven detection, new matching).
+- Hard-coded paths, `sys.path` hacks, `importlib.reload`, and joblib misuse (`delayed(f(x))` runs serially).
+
+### Data (`/projekt1/ag_maahn/data_obs_nobackup/auwald/insects`)
+- Raw video: `/projekt1/ag_maahn/data_obs/auwald/visss/level0`, ~103 GB, 2024-06-11 to 2024-10-09. **Full reprocessing is feasible.**
+- Standard snow processing: `visss_1.0` and `visss_1.2/level1detect` (used by L0).
+- Ancillary data: Malaise biomass `data_biomass_17102024.csv` (includes hourly samples 11 to 14 June),
+  crane weather `180927-upls-31_KranWetter_*.xlsx`, solar times, Hyytiälä temperatures.
+
+## 2. Problems that change the paper's numbers
+
+These come from reading `Auwald_Biomass.ipynb` and checking `Insect_Features.nc`:
+
+1. **Double counting.** The "unmatched" loop runs over *all* follower groups, including groups already counted as
+   matched. The paper's "18118 unmatched vs. 3150 matched" is exactly 2× the file's 9059/1575. Every count in the
+   rain table (Table 2) is even, which points to the same problem.
+2. **Leader-only insects are never counted.** Inside the both-cameras branch the code sets `cam = "f"` unconditionally.
+   10-min intervals with only one camera file are skipped entirely.
+3. **Fabricated biomass.** If no valid FWL exists, `exp(0)` gives **1.0 mg** (422 groups). "Estimated (L) Biomass"
+   for unmatched insects is always NaN (`log10(-0.761)`). There is also a swap bug for body length vs. wing length.
+4. **Tracking (L2).** `ttest_ind` compares 4-vectors of *different* features (aspect ratio, area, blur, pixMax) as if
+   they were samples. This is statistically meaningless, and the paper describes it as the method.
+5. **Matching (L2.5).** Any frame within half a frame period counts as a match. Matching is many-to-many and uses no
+   position check, although the paper says position is used.
+6. **Paper vs. code inconsistencies.** L0 threshold: the paper says "video > 1 MB", the code uses level1detect nc
+   > 10 MB. Level 3 "≥ 7 frames" is not applied in `Insect_Features.nc` (min = 1 frame). Observation volume:
+   the text says 75.2×60.1×60.1 mm, the table says 75.2×75.2×60.1 mm.
+
+→ All quantitative results must be regenerated. The qualitative story (diel cycle, temperature dependence,
+rain suppression, phenology similar to Malaise) may well survive, but we have to check.
+
+## 3. Target: a clean, separate repository that reuses VISSSlib
+
+The code stays out of VISSSlib, as you asked, but depends on it: a pinned current VISSSlib commit, not a fork.
+
+```
+VISSSinsects2/                 (git init here)
+├── pyproject.toml             # package "visssinsects", depends on VISSSlib @ <pinned commit>
+├── README.md, AI.md
+├── config/
+│   └── auwald_insects.yaml    # includes VISSS_config/auwald_v1.yaml + insect section + new output paths
+├── src/visssinsects/
+│   ├── level0.py      # screen 10-min intervals from standard VISSSlib level1detect (rules from MeteorLimits)
+│   ├── detection.py   # insect contours (merge, border particles) + body/wing split, FWL; reuses VISSSlib.detection
+│   ├── tracking.py    # L2 per-camera grouping
+│   ├── matching.py    # L2.5 leader/follower, reuses VISSSlib.matching geometry (calc_L_z, probability)
+│   ├── level3.py      # per-insect product: size, body length, FWL, biomass (Mazon 2020), quality flags
+│   ├── ancillary.py   # weather station, Malaise, solar time readers
+│   ├── analysis.py    # diel / weekly / rain-composite / correlation aggregations
+│   └── __main__.py    # CLI: python -m visssinsects level0|detect|track|match|level3 settings.yaml CASE
+├── scripts/slurm/             # batch processing on the cluster
+├── figures/                   # one script per paper figure + make_numbers.py → overleaf/numbers.tex
+├── data/ancillary/            # small inputs (Malaise csv, weather, solar times) with provenance README
+├── legacy/                    # read-only snapshot of the old .py modules + code-only notebooks (no outputs), for reference
+├── tests/
+└── overleaf/                  # paper (unchanged location)
+```
+
+Principles:
+- **Maximum reuse of VISSSlib**: file naming (`files.FindFiles`), config, metaEvents/metaFrames, background subtraction,
+  training frames, netCDF writing, matching geometry. Only insect-specific logic lives here.
+- In-text numbers come from generated `\newcommand` macros (`numbers.tex`), so text and data cannot drift apart again.
+- New output tree `/projekt1/ag_maahn/data_obs_nobackup/auwald/insects_v2/{level}`. The old data stays untouched for comparison.
+- `make all` = level0 → … → level3 → figures, which gives a fully reproducible chain.
+
+## 4. Work phases
+
+**P0 Setup (me).** git init, skeleton, ancillary data with provenance, legacy snapshot, environment pinned to a VISSSlib commit.
+
+**P1 Design spike (me).** Decide how to plug insect detection into current `VISSSlib.detection`:
+subclassing `detectedParticles`/`singleParticle` if possible, otherwise **one minimal, generic hook in VISSSlib**
+(e.g. an injectable particle class / mask post-processor) on a branch. Then write precise module specs.
+
+**P2 Port (Sonnet agents, one module each; I review every diff).**
+- a) `level0.py` + `ancillary.py` (independent, in parallel)
+- b) `detection.py` (body/wing split ≈ 700 lines in the fork, the largest piece)
+- c) `tracking.py` + `matching.py`
+- d) `level3.py`
+
+Port faithfully first. Then fix each bug from §2 in **its own commit, with before/after numbers**.
+
+**P3 Verification (me + agent).**
+- Run new L1 on ~20 sample intervals and compare with the existing `data_level2detect`
+  (counts, area/FWL distributions; bit-identical is not expected because VISSSlib changed).
+- Validate tracking/matching on the author's case-study intervals (`casestudies_data` in `detectionlv2Auwald`) and
+  the manual checks (`match_manual*.ipynb`).
+- Unit tests on small cut-outs.
+
+**P4 Reprocess (SLURM / ptq).** Auwald 2024-06-11 to 10-09.
+
+**P5 Figures and numbers (Sonnet agents, one per figure, in parallel).** Rebuild all figures from L3 + ancillary data,
+with the reviewers' requests built in:
+- diel cycle in local solar time with SE
+- size-resolved diel cycle with equal panel heights
+- meteorology: non-linear/binned fits with ρ in the panels, stratified by time of day, wind discussed as above-canopy only
+- rain composite as a **figure** instead of Table 2, with defined light/medium/heavy classes and event durations
+- weekly VISSS vs. Malaise with regression
+- climate diagram
+- hourly Malaise vs. VISSS for 11 to 14 June
+- clean method figure replacing the blurry Fig. 3
+- share of sharp (L3-quality) vs. blurry detections
+
+**P6 Paper (me).**
+- Update methods to the code as it really is: tracking, matching, L0 thresholds, quality criteria.
+- Rewrite results from `numbers.tex`.
+- Add results to the abstract.
+- Add an intro paragraph on radar/other sensors and the motivation for size-resolved diel cycles.
+- Add a limitations discussion (sampling geometry, taxa excluded, re-counting).
+- Fill the XXX placeholders.
+- Add data/code availability, acknowledgements, and Lina v. Wedel's role.
+- Resolve all 49 `\ovc` comments; keep a list of how each was handled for the co-authors.
+
+Division of labour: I do the architecture, specs, reviews, verification, statistics choices and all paper text.
+Sonnet agents do the mechanical porting and the per-figure plotting scripts.
+
+## 4b. Detection design (result of the P1 spike)
+
+Current `VISSSlib.detection`: `detectParticles()` → `detectedParticles.update()` (background subtraction → fgMask →
+contours) → `add()` (border check, optional Canny, quality filters) → `singleParticle(...)` → `collectResults()`.
+
+What the fork changed, and where it goes now:
+
+| Fork change | New home |
+|---|---|
+| Contour step: `open(fgMask, ellipse 2×2)` → merge contours < 10 px apart → optional Canny → `erode(ellipse 8×12)` (in the fork the first two morphology calls are dead code, because each starts again from `fgMask`) | `InsectParticles.findContours()` override |
+| Border rejection with 1 px margin, tested on the *raw* contour (`cnt0`). The zip of raw and processed contour lists can pair the wrong contours | VISSSlib config flag; keep rejecting for the faithful port, decide later (the paper claims border insects are kept) |
+| Canny `threshold2` 35 instead of 25 | VISSSlib config key |
+| Parameters `blurSigma=1`, `minDmax=15`, `minBlur=3`, `minArea=0`, `backSubKW={dist2Threshold: 75, detectShadows: False, history: 100}` | `config/auwald_insects.yaml` (`level1detect` overrides) |
+| Body/wing split (~700 lines inside the main loop; works only on `particleBoxCropped`, `particleBoxMask`, `cnt`) → `angle_body, FWL, FWL_angle, area_wings, body_length, body_width, body_area` | pure function `visssinsects.bodywing.bodyWingFeatures(...)`, called from `InsectParticle(singleParticle)` before `dropImages()` |
+| Extra output variables | `InsectParticles.collectResults()` = `super()` + insect variables |
+
+Generic hooks needed in VISSSlib (small, on a branch, default behaviour unchanged):
+1. `detectParticles(..., particlesClass=detectedParticles)`.
+2. `detectedParticles.singleParticleClass = singleParticle` (class attribute used in `add()`).
+3. Move the contour finding out of `update()` into an overridable `detectedParticles.findContours(fgMask)`.
+4. Config keys `level1detect.rejectBorderParticles` (default True) and `level1detect.cannyThreshold2` (default 25).
+
+Regression gate: on ~20 intervals from the old `auwald_level0_insects_datetime.csv` (several days and times of day,
+including the author's case studies), compare new vs. old `data_level2detect`: particle counts per interval, and the
+distributions of Dmax, area, FWL and body length. Bit-identical results are not expected (the VISSSlib background
+subtraction and filters changed since 2024). Differences must be small or explained.
+
+## 5. Decisions (agreed 2026-11-12)
+
+- **Detection.** Port it, then gate on a regression check against the existing `data_level2detect` (counts per interval,
+  area/Dmax/FWL/body-length distributions on a sample of intervals). The goal is not to break insect detection.
+  Reprocess only once the check passes or every difference is explained.
+- **Tracking (L2).** No Kalman filter, because flight paths are random. Usually only one insect is in view, so:
+  consecutive detections with a frame gap ≤ N belong to one insect. Only when several particles share a frame are they
+  assigned frame-to-frame by nearest centroid plus size similarity (Hungarian assignment). The old t-test ran
+  `ttest_ind` on the 4-vector (aspect ratio, area [px], blur, pixMax). It treats these 4 different quantities as
+  4 samples of one variable, so the p-value mostly reflects the area in arbitrary units (same insect p≈0.97, very
+  different insects p≈0.4 with threshold 0.5). Replace it and update the methods text.
+- **VISSSlib.** A small, generic hook in VISSSlib is acceptable.
+- **Hyytiälä.** Dropped for now. L0 becomes a simple, self-contained rain/insect screening on the existing
+  standard `level1detect` files: per 10-min interval, the number of particles and the fraction of round particles
+  (perimeter vs. area-equivalent-circle perimeter, aspect ratio). Many round particles = rain → skip; few oddly shaped
+  particles = candidate. Its only purpose is to save processing time. Check it against the crane rain gauge.
+- **Paper additions.** Start with the cheap reviewer requests; larger ones go to the discussion/outlook.
+- **Overleaf.** `overleaf/` is its own git clone of the Overleaf project (synced by `git push`). The code repo ignores it;
+  figure scripts write into `overleaf/figs/` and `overleaf/numbers.tex`. I commit there but ask before pushing.
+- **Repo.** Local git only for now; GitHub later.
+- **Compute.** SLURM and ptq (task queue) are available for reprocessing.
