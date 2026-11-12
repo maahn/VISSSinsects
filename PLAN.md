@@ -169,6 +169,20 @@ including the author's case studies), compare new vs. old `data_level2detect`: p
 distributions of Dmax, area, FWL and body length. Bit-identical results are not expected (the VISSSlib background
 subtraction and filters changed since 2024). Differences must be small or explained.
 
+## 4c. Detection port: result (2026-11-12)
+
+- Faithful port committed (`detection.py`, `bodywing.py`). On 27 camera runs from 20 intervals it finds 96 % of
+  the particles in the old `data_level2detect` again, and median Dmax, area, body length and FWL agree within 0–1 %
+  (FWL spread 0.92–1.19). Runtime: median 12 s, nights up to ~3 min per 10-min file.
+- The old chain used **two different detection versions**: `data_level1detect` came from `detectionNew.py`
+  (minContrast 20, other morphology), grouping selected frames from it, and `data_level2detect` (body/wing,
+  minContrast 50) was computed only for those frames. So the old counts and sizes come from different settings.
+- The body/wing code has 16 flaws (marked `# LEGACY:` in `bodywing.py`). These include a NameError that turns many
+  particles into NaN, copy-paste errors for the second wing tip, a wrong major-axis assumption, and unwrapped angle
+  sectors. → Fix the clear bugs one commit at a time, with before/after numbers. Treat threshold choices separately.
+- `minContrast` 50 removes faint (blurry, out-of-focus) insects. The paper counts these for abundance. → Check the
+  sensitivity (20 vs. 50) and look at image crops of the additional particles.
+
 ## 5. Decisions (agreed 2026-11-12)
 
 - **Detection.** Port it, then gate on a regression check against the existing `data_level2detect` (counts per interval,
