@@ -241,7 +241,15 @@ def detectInsects(
     -------
     xarray.Dataset or None
         Particle properties, None if there is no data (or the file is skipped).
+
+    Notes
+    -----
+    The KNN background subtraction of OpenCV samples randomly, so repeated runs give
+    slightly different particles. The OpenCV random generator is therefore seeded with
+    ``config.insects.randomSeed`` (default 0) for every file, which makes the result
+    reproducible.
     """
+    cv2.setRNGSeed(int(config.get("insects", {}).get("randomSeed", 0)))
     return VISSSlib.detection.detectParticles(
         fname,
         config,

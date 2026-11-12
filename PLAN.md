@@ -180,8 +180,13 @@ subtraction and filters changed since 2024). Differences must be small or explai
 - The body/wing code has 16 flaws (marked `# LEGACY:` in `bodywing.py`). These include a NameError that turns many
   particles into NaN, copy-paste errors for the second wing tip, a wrong major-axis assumption, and unwrapped angle
   sectors. → Fix the clear bugs one commit at a time, with before/after numbers. Treat threshold choices separately.
-- `minContrast` 50 removes faint (blurry, out-of-focus) insects. The paper counts these for abundance. → Check the
-  sensitivity (20 vs. 50) and look at image crops of the additional particles.
+- `minContrast`: on 17 camera files, 20 gives +17 % detections (35: +9 %) but almost no additional tracks
+  (crude count 212 / 231 / 216 for 20 / 35 / 50). The extra detections are strongly defocused blobs of
+  insects that are already seen. **Keep 50**; mention the sensitivity in the paper. Crops:
+  scratchpad `mincontrast/mosaic_only20_stretched.png`.
+- **Reproducibility:** OpenCV's KNN background subtraction samples randomly, so repeated runs differed by a few
+  particles. `detectInsects` now seeds the OpenCV RNG (`insects.randomSeed`), and repeated runs are identical.
+  VISSSlib's standard processing has the same issue (follow-up for VISSSlib).
 
 ## 5. Decisions (agreed 2026-11-12)
 
