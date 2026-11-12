@@ -306,7 +306,12 @@ def observedIntervals(config, day):
     tabs = {}
     for role in ("leader", "follower"):
         tab = paths.listIntervalFiles(
-            config, "level1detect", config[role], day, includeStatus=True
+            config,
+            "level1detect",
+            config[role],
+            day,
+            includeStatus=True,
+            byInterval=True,
         )
         tabs[role] = pd.Series(
             tab["status"].isin(["ok", "nodata"]).values, tab.interval
@@ -354,13 +359,15 @@ def processDay(config, day, skipExisting=False):
         return None
     # level2track files of both cameras
     tracks = {
-        role: paths.listIntervalFiles(config, "level2track", config[role], day)
+        role: paths.listIntervalFiles(
+            config, "level2track", config[role], day, byInterval=True
+        )
         .drop_duplicates("interval", keep="last")
         .set_index("interval")["fname"]
         for role in ("leader", "follower")
     }
     matches = (
-        paths.listIntervalFiles(config, "level2match", "both", day)
+        paths.listIntervalFiles(config, "level2match", "both", day, byInterval=True)
         .drop_duplicates("interval", keep="last")
         .set_index("interval")["fname"]
     )

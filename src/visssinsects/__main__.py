@@ -102,7 +102,7 @@ def _intervalPairs(config, level, case):
     """Leader and follower files of a day as table with one row per interval."""
     tables = {}
     for role, camera in _cameras(config).items():
-        tab = paths.listIntervalFiles(config, level, camera, case)
+        tab = paths.listIntervalFiles(config, level, camera, case, byInterval=True)
         tables[role] = tab
     return tables
 

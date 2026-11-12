@@ -94,7 +94,9 @@ def intervalOf(time, graceSeconds=5):
     return (time + pd.Timedelta(seconds=graceSeconds)).floor("10min")
 
 
-def listIntervalFiles(config, level, camera, day, includeStatus=False):
+def listIntervalFiles(
+    config, level, camera, day, includeStatus=False, byInterval=False
+):
     """
     List the product files of one camera for one day.
 
@@ -111,6 +113,11 @@ def listIntervalFiles(config, level, camera, day, includeStatus=False):
     includeStatus : bool, optional
         Also list the VISSSlib placeholder files ``*.nc.nodata`` (processed, no
         particles) and ``*.nc.broken.txt`` (processing failed).
+    byInterval : bool, optional
+        List the files whose 10-min interval (see `intervalOf`) is on ``day`` instead
+        of the files in the directory of ``day``. They differ at midnight: a video
+        started at 23:59:59 is stored under the previous day but belongs to the 00:00
+        interval of ``day``.
 
     Returns
     -------
@@ -119,9 +126,16 @@ def listIntervalFiles(config, level, camera, day, includeStatus=False):
         "nodata" or "broken"), sorted by time. Without ``includeStatus`` only the
         netCDF files are listed.
     """
-    pattern = os.path.join(levelDir(config, level, day), f"{level}_*{camera}*_*.nc*")
+    days = [day]
+    if byInterval:
+        previous = pd.Timestamp(day) - pd.Timedelta(days=1)
+        days = [previous.strftime("%Y%m%d"), day]
+    fnames = []
+    for d in days:
+        pattern = os.path.join(levelDir(config, level, d), f"{level}_*{camera}*_*.nc*")
+        fnames += sorted(glob.glob(pattern))
     rows = []
-    for fname in sorted(glob.glob(pattern)):
+    for fname in fnames:
         match = _reStamp.search(fname)
         if match is None:
             continue
@@ -130,4 +144,8 @@ def listIntervalFiles(config, level, camera, day, includeStatus=False):
             continue
         time = pd.to_datetime(match.group("stamp"), format="%Y%m%d-%H%M%S")
         rows.append({"interval": intervalOf(time), "fname": fname, "status": status})
-    return pd.DataFrame(rows, columns=["interval", "fname", "status"])
+    out = pd.DataFrame(rows, columns=["interval", "fname", "status"])
+    if byInterval:
+        onDay = pd.DatetimeIndex(out["interval"]).strftime("%Y%m%d") == day
+        out = out[onDay].reset_index(drop=True)
+    return out
