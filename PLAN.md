@@ -184,6 +184,12 @@ subtraction and filters changed since 2024). Differences must be small or explai
   (crude count 212 / 231 / 216 for 20 / 35 / 50). The extra detections are strongly defocused blobs of
   insects that are already seen. **Keep 50**; mention the sensitivity in the paper. Crops:
   scratchpad `mincontrast/mosaic_only20_stretched.png`.
+- **Body/wing fixes merged** (9 commits, before/after numbers in each message). FWL NaN 23.8 % → 17 %, body length
+  NaN 0.2 %; medians barely change (FWL 0.95 → ~1.0 mm). Contour merging is now transitive and lossless (+1.6 %
+  particles). Judgement: body length is reasonably reliable; FWL is meaningful only for sharp insects, because on
+  blurry blobs the "wing" is the blur halo. → FWL-based biomass only for the sharp Level 3 subset. Remaining method
+  choices (histogram threshold, FWL as tip-to-axis-end line) to be revisited if time allows; a wing-tip-to-wing-root
+  definition would be better.
 - **Reproducibility:** OpenCV's KNN background subtraction samples randomly, so repeated runs differed by a few
   particles. `detectInsects` now seeds the OpenCV RNG (`insects.randomSeed`), and repeated runs are identical.
   VISSSlib's standard processing has the same issue (follow-up for VISSSlib).

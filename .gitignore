@@ -11,3 +11,4 @@ slurm-*.out
 /output/
 legacy/outputs/level1group.nc
 scripts/output/
+.claude/
