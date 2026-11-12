@@ -32,15 +32,25 @@ insects:
   level0:
     standardLevel1detect: /projekt1/ag_maahn/data_obs_nobackup/auwald/visss_1.2/level1detect
     # skip a camera file as heavy rain if both thresholds are exceeded. Against the crane rain gauge
-    # (Jun-Oct 2024): skips 2.0 % of files holding 55 % of all particles, 87 % of files with rain
-    # >= 0.2 mm/10 min, and 0.22 % of dry files.
+    # (Jun-Oct 2024): skips 2.1 % of files holding 59 % of all particles, 92 % of files with rain
+    # >= 0.2 mm/10 min, and 0.23 % of dry files. (0.5 missed heavy-rain files with >100,000 particles
+    # and a round fraction of 0.48-0.49.)
     rainMinParticles: 5000
-    rainMinFractionRound: 0.5
+    rainMinFractionRound: 0.45
   ancillary:
     malaise: data/ancillary/data_biomass_17102024.csv
     weather: data/ancillary/180927-upls-31_KranWetter_1731592367_TD.xlsx
     solarTimes: data/ancillary/2024SolarTimesLeipzig.csv
   # Level 2: tracking within one camera and 10-min file (visssinsects.tracking)
+  # round detections are raindrops (in consecutive frames they appear as identical blobs at different
+  # positions) and are removed before tracking. Insect detection on rain intervals (20240724-1550,
+  # 20240615-1040, 20240721-1410; median aspect ratio 0.86, complexity 1.11) vs. the dry day 20240820
+  # (0.58, 1.42): this rule removes 65 % of the rain-interval detections and 4 % on the dry day.
+  # Adding solidity does not help.
+  roundFilter:
+    enabled: true
+    minAspectRatio: 0.75  # cv2.fitEllipseDirect
+    maxComplexity: 1.15  # perimeter / perimeter of the area-equivalent circle
   tracking:
     # detections at most this many frames (1/fps) apart can belong to one track. 140 frames = 1 s. With 5 frames
     # (36 ms) flickering and defocused insects are split. The time gaps between consecutive detections have no

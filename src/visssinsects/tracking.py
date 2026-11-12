@@ -522,6 +522,41 @@ def trackDataset(dat, config, role="camera", stamp="00000000-000000"):
     return out
 
 
+def isRound(dat, config):
+    """
+    Flag round detections, which are raindrops and are removed before tracking.
+
+    A detection is round if its aspect ratio (``cv2.fitEllipseDirect``) is above
+    ``config.insects.roundFilter.minAspectRatio`` and its complexity (perimeter
+    relative to the perimeter of the area-equivalent circle) is below
+    ``config.insects.roundFilter.maxComplexity``. Insects are rarely round, so only
+    the occasional round-looking frame of an insect is lost, not the insect.
+
+    Parameters
+    ----------
+    dat : xarray.Dataset
+        level1detect data with ``aspectRatio``, ``perimeter`` and ``area``.
+    config : addict.Dict
+        Settings.
+
+    Returns
+    -------
+    numpy.ndarray of bool
+        True for round detections (dimension ``pid``).
+    """
+    settings = config.insects.get("roundFilter") or {}
+    if not settings.get("enabled", True):
+        return np.zeros(dat.sizes["pid"], dtype=bool)
+    aspectRatio = dat["aspectRatio"].isel(fitMethod=0).values
+    with np.errstate(divide="ignore", invalid="ignore"):
+        complexity = dat["perimeter"].values / (
+            np.pi * np.sqrt(4 * dat["area"].values / np.pi)
+        )
+    return (aspectRatio > settings.minAspectRatio) & (
+        complexity < settings.maxComplexity
+    )
+
+
 def _write(ds, fname):
     os.makedirs(os.path.dirname(fname), exist_ok=True)
     ds.to_netcdf(fname + ".tmp")
@@ -556,7 +591,12 @@ def trackFile(fname, config, role, skipExisting=True):
         dat = ds.load()
     if dat.sizes.get("pid", 0) == 0:
         return None
+    round_ = isRound(dat, config)
+    dat = dat.isel(pid=~round_)
+    if dat.sizes["pid"] == 0:
+        return None
     out = trackDataset(dat, config, role, stamp)
+    out.attrs["n_round_removed"] = int(round_.sum())
     out.attrs["source_level1detect"] = os.path.basename(fname)
     out.attrs["camera_role"] = role
     _write(out, outName)

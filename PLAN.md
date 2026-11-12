@@ -234,7 +234,15 @@ subtraction and filters changed since 2024). Differences must be small or explai
   563 / 359; all fixes 6660 / 3133, 41 / 47 %, 449 / 278. Matched pairs 500 / 125 -> 434 / 101. The new code with the old
   parameters (gap 5, position check only) has 8668 / 4399, gap 140 alone 8009 / 3806, stitching alone 8668 / 4398,
   fragments alone 7242 / 3613.
-- **OPEN, investigate before the season run:** "alternating blobs". Identical round, defocused blobs alternate between two
+- **RESOLVED (2026-11-12): the alternating blobs are raindrops** (each drop is seen in one or two frames; consecutive
+  frames show different drops). Round detections (aspect ratio > 0.75 and complexity < 1.15) are now removed before
+  tracking (`tracking.isRound`, `insects.roundFilter`). Thresholds come from insect detection on three rain intervals
+  vs. the dry 20 Aug: 65 % vs. 4 % flagged. Effect: 16 June 6,660 → 4,764 insects (≥ 7 frames 41 → 56 %), 20 Aug
+  3,133 → 3,172; sharp & ≥ 7 frames unchanged (452 / 278). 16 June had only 0.08 mm gauge rain but 10,171 round
+  detections → drizzle or throughfall below the canopy that the crane gauge barely sees. This is relevant for the rain
+  analysis in the paper. The Level 0 round fraction was also lowered from 0.5 to 0.45: heavy-rain files with
+  > 100,000 particles had 0.48–0.49.
+- Former open item, kept for reference: "alternating blobs". Identical round, defocused blobs alternate between two
   positions 200–850 px apart from frame to frame. Both resulting tracks always have the same number of detections
   (2/2, 3/3, 18/18, 37/37), and in A's frame nothing is visible at B's position. One object cannot do that. Candidate
   causes:
