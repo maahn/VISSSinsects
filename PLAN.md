@@ -190,3 +190,10 @@ subtraction and filters changed since 2024). Differences must be small or explai
   figure scripts write into `overleaf/figs/` and `overleaf/numbers.tex`. I commit there but ask before pushing.
 - **Repo.** Local git only for now; GitHub later.
 - **Compute.** SLURM and ptq (task queue) are available for reprocessing.
+- **Missing raw video = data gap.** 3,442 camera files (~10 %; mostly at night, increasing to ~1,300 per
+  month in Aug/Sep, some full days) have only the `.txt` frame metadata and `.jpg`, no `.mkv`. The old analysis
+  had the same gap. Treat them as missing data: exclude these intervals consistently from all statistics
+  (normalise counts by observed time, not by calendar time) and state the gap and its diel/seasonal
+  distribution in the paper (methods + data availability).
+- **Level 0 rule.** Skip a camera file if `n_particles > 5000` and `fraction_round > 0.5` (standard
+  visss_1.2 level1detect). Light rain is kept on purpose (rain analysis).
