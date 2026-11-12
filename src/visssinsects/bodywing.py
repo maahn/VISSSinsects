@@ -99,8 +99,8 @@ def _nanFeatures():
 def _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope):
     threshold = _bodyThreshold(particleBoxCropped)
     if threshold is None:
-        # LEGACY: without a histogram peak the original used the thresholded image of the
-        # previous particle (stale variable) or crashed with a NameError.
+        # no histogram peak: no body/wing separation possible (the original reused the
+        # thresholded image of the previous particle or crashed with a NameError)
         return _nanFeatures()
     # pixels at or below the threshold are the dark body
     _, thresholded = cv2.threshold(

@@ -139,3 +139,21 @@ def test_major_axis_vertices_lie_on_the_long_axis(angle):
     direction = np.array(v2) - np.array(v1)
     expected = np.array([np.cos(np.deg2rad(angle)), np.sin(np.deg2rad(angle))])
     assert abs(np.dot(direction, expected)) / np.linalg.norm(direction) > 0.99
+
+
+def test_no_histogram_peak_gives_nan_without_stale_state():
+    """A flat grey value histogram has no peak: NaN, also after a valid particle."""
+    cropped, mask, cnt = _insect_with_contour()
+    assert np.isfinite(bodyWingFeatures(cropped, mask, cnt, SLOPE)["body_length"])
+    flat = np.arange(1, 255, dtype=np.uint8)
+    flat = np.tile(np.arange(1, 255, dtype=np.uint8), (4, 1))
+    res = bodyWingFeatures(flat, np.full(flat.shape, 255, np.uint8), cnt, SLOPE)
+    assert all(np.isnan(v) for v in res.values())
+    # and the valid one is unaffected afterwards
+    assert np.isfinite(bodyWingFeatures(cropped, mask, cnt, SLOPE)["body_length"])
+
+
+def _insect_with_contour():
+    cropped, mask = _insect()
+    cnt = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0][0]
+    return cropped, mask, cnt
