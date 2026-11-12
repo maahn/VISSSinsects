@@ -96,27 +96,132 @@ def insectFeatures(detections, nFrames, config):
     }
 
 
-def _trackDetections(dat, trackId):
-    """Detections of one track."""
-    if dat is None or trackId < 0:
-        return None, 0
-    sub = dat.isel(pid=dat["track_id"].values == trackId)
-    nFrames = int(dat["track_n_frames"].sel(track=trackId))
-    return sub, nFrames
+_DETECTION_VARIABLES = [
+    "Dmax",
+    "area",
+    "blur",
+    "FWL",
+    "body_length",
+    "capture_time",
+    "track_id",
+]
 
 
-def processInterval(matchFile, leaderFile, followerFile, interval, config):
+def _components(keys):
     """
-    Insect table of one 10-min interval.
+    Connected components of rows that share a key.
 
     Parameters
     ----------
-    matchFile : str
-        level2match file.
-    leaderFile, followerFile : str or None
-        level2track files of the interval.
-    interval : pandas.Timestamp
-        Start of the interval.
+    keys : list of list of str
+        Keys (global track ids) of every row.
+
+    Returns
+    -------
+    list of list of int
+        Row numbers of every component, in the order of their first row.
+    """
+    parent = list(range(len(keys)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    owner = {}
+    for row, rowKeys in enumerate(keys):
+        for key in rowKeys:
+            if key in owner:
+                parent[find(row)] = find(owner[key])
+            else:
+                owner[key] = row
+    groups = {}
+    for row in range(len(keys)):
+        groups.setdefault(find(row), []).append(row)
+    return sorted(groups.values(), key=lambda g: g[0])
+
+
+def _readInterval(matchFile, leaderFile, followerFile):
+    """
+    Insects of one interval with the global ids of their tracks, and the detections.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per match entry: ``leader_track``, ``follower_track`` (local, -1:
+        none), ``n_pairs``, ``leader_global``, ``follower_global`` ("" if none).
+    dict
+        role -> level2track dataset (or None).
+    """
+    dats = {}
+    for role, fname in (("leader", leaderFile), ("follower", followerFile)):
+        dats[role] = None
+        if fname is not None:
+            with xr.open_dataset(fname) as ds:
+                dats[role] = ds[
+                    _DETECTION_VARIABLES + ["track_n_frames", "track_global"]
+                ].load()
+    with xr.open_dataset(matchFile) as ds:
+        insects = ds[
+            ["insect_leader_track", "insect_follower_track", "insect_n_pairs"]
+        ].to_pandas()
+    insects.columns = ["leader_track", "follower_track", "n_pairs"]
+    for role in ("leader", "follower"):
+        names = {}
+        if dats[role] is not None:
+            names = dict(
+                zip(
+                    dats[role]["track"].values.tolist(),
+                    dats[role]["track_global"].values,
+                )
+            )
+        insects[f"{role}_global"] = [
+            names[int(t)] if t >= 0 else "" for t in insects[f"{role}_track"]
+        ]
+    return insects, dats
+
+
+def _partDetections(parts, dats):
+    """
+    Detections of the parts (interval, local track) of one track of one camera.
+
+    Returns
+    -------
+    xarray.Dataset or None
+        Concatenated detections, None without parts.
+    int
+        Number of frames with a detection (sum over the parts).
+    """
+    if len(parts) == 0:
+        return None, 0
+    arrays = {name: [] for name in _DETECTION_VARIABLES}
+    nFrames = 0
+    for interval, trackId in sorted(parts):
+        dat = dats[interval]
+        sel = dat["track_id"].values == trackId
+        for name in _DETECTION_VARIABLES:
+            arrays[name].append(dat[name].values[sel])
+        nFrames += int(dat["track_n_frames"].sel(track=trackId))
+    sub = xr.Dataset(
+        {name: (("pid",), np.concatenate(values)) for name, values in arrays.items()}
+    )
+    return sub, nFrames
+
+
+def insectTable(intervals, config):
+    """
+    Insect table from the level 2.5 results of several intervals.
+
+    Matched leader and follower tracks form one insect. Tracks that continue over the
+    boundary of two files (same global track id, see `visssinsects.tracking`) belong to
+    one insect, so a row of one interval can be joined with rows of the neighbouring
+    intervals.
+
+    Parameters
+    ----------
+    intervals : dict
+        ``interval`` -> (matchFile, leaderFile or None, followerFile or None).
     config : addict.Dict
         Settings.
 
@@ -125,43 +230,57 @@ def processInterval(matchFile, leaderFile, followerFile, interval, config):
     pandas.DataFrame
         One row per insect, see `processDay`.
     """
-    dats = {}
-    for role, fname in (("leader", leaderFile), ("follower", followerFile)):
-        dats[role] = None if fname is None else xr.open_dataset(fname).load()
-    with xr.open_dataset(matchFile) as ds:
-        insects = ds[
-            ["insect_leader_track", "insect_follower_track", "insect_n_pairs"]
-        ].to_pandas()
-    rows = []
-    for number, (_, row) in enumerate(insects.iterrows()):
-        lTrack, fTrack = int(row.insect_leader_track), int(row.insect_follower_track)
-        dets, frames = [], []
-        for role, trackId in (("leader", lTrack), ("follower", fTrack)):
-            sub, n = _trackDetections(dats[role], trackId)
-            if sub is not None:
-                dets.append(sub)
+    rows, dats = [], {"leader": {}, "follower": {}}
+    for interval, (matchFile, leaderFile, followerFile) in sorted(intervals.items()):
+        insects, data = _readInterval(matchFile, leaderFile, followerFile)
+        insects["interval"] = interval
+        rows.append(insects)
+        for role in dats:
+            dats[role][interval] = data[role]
+    if len(rows) == 0:
+        return pd.DataFrame()
+    rows = pd.concat(rows, ignore_index=True)
+    keys = [
+        [f"{role}:{g}" for role in ("leader", "follower") if (g := r[f"{role}_global"])]
+        for r in rows.to_dict("records")
+    ]
+    result = []
+    for comp in _components(keys):
+        sub = rows.iloc[comp]
+        dets, frames, ids = [], [], {}
+        for role in ("leader", "follower"):
+            parts = {
+                (r.interval, int(r[f"{role}_track"]))
+                for _, r in sub.iterrows()
+                if r[f"{role}_track"] >= 0
+            }
+            det, n = _partDetections(parts, dats[role])
+            if det is not None:
+                dets.append(det)
                 frames.append(n)
-        camera = "both" if lTrack >= 0 and fTrack >= 0 else None
-        camera = camera or ("leader" if lTrack >= 0 else "follower")
+            ids[role] = sorted({g for g in sub[f"{role}_global"] if g})
         features = insectFeatures(dets, frames, config)
+        camera = "both" if ids["leader"] and ids["follower"] else None
+        camera = camera or ("leader" if ids["leader"] else "follower")
         features.update(
             {
-                "insect_id": f"{interval:%Y%m%d-%H%M%S}-{number:03d}",
-                "interval_start": interval,
+                "interval_start": sub["interval"].min(),
                 "camera": camera,
-                "matched": camera == "both",
-                "n_matched_pairs": int(row.insect_n_pairs),
-                "leader_track": lTrack,
-                "follower_track": fTrack,
-                "n_frames_leader": frames[0] if lTrack >= 0 else 0,
-                "n_frames_follower": frames[-1] if fTrack >= 0 else 0,
+                "matched": bool((sub["n_pairs"] > 0).any()),
+                "n_matched_pairs": int(sub["n_pairs"].sum()),
+                "leader_track": ";".join(ids["leader"]),
+                "follower_track": ";".join(ids["follower"]),
+                "n_frames_leader": frames[0] if ids["leader"] else 0,
+                "n_frames_follower": frames[-1] if ids["follower"] else 0,
             }
         )
-        rows.append(features)
-    for dat in dats.values():
-        if dat is not None:
-            dat.close()
-    return pd.DataFrame(rows)
+        result.append(features)
+    table = pd.DataFrame(result).sort_values(["interval_start", "start_time"])
+    number = table.groupby("interval_start").cumcount()
+    table["insect_id"] = [
+        f"{i:%Y%m%d-%H%M%S}-{n:03d}" for i, n in zip(table["interval_start"], number)
+    ]
+    return table.reset_index(drop=True)
 
 
 def observedIntervals(config, day):
@@ -207,7 +326,7 @@ def processDay(config, day, skipExisting=False):
 
     ``insect_id``, ``interval_start`` (10-min interval, the observing interval),
     ``camera`` ("both", "leader", "follower"), ``matched``, ``n_matched_pairs``,
-    ``leader_track``, ``follower_track``, ``start_time``, ``end_time``,
+    ``leader_track``, ``follower_track`` (global track ids, several separated by ";"), ``start_time``, ``end_time``,
     ``n_frames`` (maximum over the cameras), ``n_frames_leader``,
     ``n_frames_follower``, ``Dmax_max``, ``Dmax_median`` [mm], ``area_median`` [mm²],
     ``body_length`` [mm], ``FWL`` [mm], ``biomass_mg``, ``blur_median``,
@@ -245,18 +364,15 @@ def processDay(config, day, skipExisting=False):
         .drop_duplicates("interval", keep="last")
         .set_index("interval")["fname"]
     )
-    tables = []
-    for interval, fname in matches.items():
-        tables.append(
-            processInterval(
-                fname,
-                tracks["leader"].get(interval),
-                tracks["follower"].get(interval),
-                interval,
-                config,
-            )
+    intervals = {
+        interval: (
+            fname,
+            tracks["leader"].get(interval),
+            tracks["follower"].get(interval),
         )
-    insects = pd.concat(tables, ignore_index=True) if tables else pd.DataFrame()
+        for interval, fname in matches.items()
+    }
+    insects = insectTable(intervals, config)
     observed["n_insects"] = (
         insects.groupby("interval_start").size().reindex(observed.index).fillna(0)
         if len(insects)

@@ -16,7 +16,7 @@ from joblib import Parallel, delayed
 from loguru import logger
 from VISSSlib import tools
 
-from . import level0, matching, paths
+from . import level0, matching, paths, tracking
 from .config import readSettings
 
 COMMANDS = ["detect", "track", "match", "level3"]
@@ -108,15 +108,13 @@ def _intervalPairs(config, level, case):
 
 
 def _trackOne(configFile, outdir, fname, role, force):
-    from . import tracking
-
     logger.remove()
     config = _load(configFile, outdir)
     return tracking.trackFile(fname, config, role, skipExisting=not force)
 
 
 def runTrack(config, configFile, outdir, case, jobs, force):
-    """Level 2: tracking of every level1detect file of a day."""
+    """Level 2: tracking of every level1detect file of a day, then stitching the files."""
     jobList = []
     for role, camera in _cameras(config).items():
         tab = paths.listIntervalFiles(config, "level1detect", camera, case)
@@ -126,6 +124,10 @@ def runTrack(config, configFile, outdir, case, jobs, force):
         delayed(_trackOne)(configFile, outdir, fname, role, force)
         for fname, role in jobList
     )
+    for role, camera in _cameras(config).items():
+        tab = paths.listIntervalFiles(config, "level2track", camera, case)
+        nLinks = tracking.stitchFiles(tab["fname"].tolist(), config, role)
+        print(f"{case}: {role}: {nLinks} tracks continue over file boundaries")
 
 
 def _offsetOne(configFile, outdir, lFile, fFile, interval):
