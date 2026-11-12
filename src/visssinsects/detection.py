@@ -1,0 +1,254 @@
+"""
+Insect detection (level 1) on top of ``VISSSlib.detection``.
+
+The original insect processing (``legacy/code/detectionNewBodyPart.py``) was a modified
+copy of an old ``VISSSlib.detection``. Here the standard VISSSlib detection is used with
+three small extensions through the hooks of ``VISSSlib.detection``:
+
+* `InsectParticles.findContours` reproduces the contour step of the original (morphology,
+  merging of nearby contours to join wings and body, erosion),
+* `InsectParticle` computes body and wing features
+  (`visssinsects.bodywing.bodyWingFeatures`) for every accepted particle,
+* `InsectParticles.collectResults` adds these features to the level1detect dataset.
+
+The detection thresholds are not set here but in ``config/auwald_insects.yaml``
+(``override.level1detect``). To reproduce the original, that file must set
+``minContrast: 50``, ``maxMovingObjects: 5`` and ``applyCanny2Particle: false``
+(the original skipped the Canny filter of the particle box in practice).
+
+Deliberate deviations from the original
+
+* The original paired a list of "raw" contours (used for the border test with a 1 pixel
+  margin) with the list of processed contours via ``zip``. The two lists can differ in
+  length and order, so contours could be paired with the wrong border test and
+  particles were dropped. Here the processed contour is used for the border test
+  (exact touch, as in VISSSlib, controlled by ``level1detect.rejectBorderParticles``)
+  and the number of objects per frame is counted on the processed contours.
+* The body/wing features are computed when the images are dropped (``dropImages``, which
+  VISSSlib calls only for accepted particles) instead of in the constructor, so that
+  candidates that are rejected later (size, contrast, blur) do not cost computing time.
+  Results are identical.
+* Results are a single level1detect file with the insect variables as float32 (the
+  original wrote a separate level2detect file with float64 and misaligned lists on
+  failures).
+* Everything that depends on the VISSSlib version (background subtraction, Canny
+  defaults, filters in ``add``) is now the current VISSSlib behaviour.
+"""
+
+import cv2
+import numpy as np
+import VISSSlib.detection
+from scipy.spatial.distance import cdist
+from VISSSlib.detection import detectedParticles, singleParticle
+
+from .bodywing import FEATURE_NAMES, bodyWingFeatures
+
+# structuring elements of the contour step
+_KERNEL_OPEN = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2, 2))
+_KERNEL_ERODE = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (8, 12))
+# contours closer than this (pixel) are joined (wings and body)
+_MERGE_DISTANCE = 10
+
+_ATTRS = {
+    "angle_body": {"long_name": "angle of the fitted body ellipse", "units": "degree"},
+    "FWL": {"long_name": "forewing length", "units": "mm"},
+    "FWL_angle": {"long_name": "angle of the forewing line", "units": "degree"},
+    "area_wings": {"long_name": "area of the wings", "units": "mm2"},
+    "body_length": {"long_name": "body length (major axis of ellipse)", "units": "mm"},
+    "body_width": {"long_name": "body width (minor axis of ellipse)", "units": "mm"},
+    "body_area": {"long_name": "area of the body", "units": "mm2"},
+}
+
+
+class InsectParticle(singleParticle):
+    """
+    Particle with body and wing features.
+
+    Attributes ``angle_body``, ``FWL``, ``FWL_angle``, ``area_wings``, ``body_length``,
+    ``body_width`` and ``body_area`` are NaN until `dropImages` is called, which
+    VISSSlib does for every accepted particle.
+    """
+
+    def __init__(self, parent, config, *args, **kwargs):
+        for name in FEATURE_NAMES:
+            setattr(self, name, np.nan)
+        self._slope = config.calibration.slope
+        self._featuresDone = False
+        super().__init__(parent, config, *args, **kwargs)
+
+    def computeBodyWing(self):
+        """Compute the body and wing features from the particle images."""
+        if self._featuresDone or not getattr(self, "success", False):
+            return
+        features = bodyWingFeatures(
+            self.particleBoxCropped, self.particleBoxMask, self.cnt, self._slope
+        )
+        for name, value in features.items():
+            setattr(self, name, value)
+        self._featuresDone = True
+
+    def dropImages(self):
+        """Compute the body/wing features while the images are still there."""
+        self.computeBodyWing()
+        super().dropImages()
+
+
+class InsectParticles(detectedParticles):
+    """Particle detection with the contour step and the output variables for insects."""
+
+    singleParticleClass = InsectParticle
+
+    def findContours(self, fgMask):
+        """
+        Find contours of insects, joining wings and body.
+
+        Steps (as in the original, whose first two morphology calls were dead code
+        because each of them started again from the foreground mask; only the effective
+        steps are reproduced)
+
+        1. morphological opening of the foreground mask with a 2x2 ellipse,
+        2. contours (``CHAIN_APPROX_SIMPLE``) and merging of contours that have points
+           closer than 10 pixels,
+        3. filling of the merged contours (the original had an optional Canny filter of
+           the whole frame here, which was never switched on and is not ported),
+        4. erosion with an 8x12 ellipse and contours of the result.
+
+        Parameters
+        ----------
+        fgMask : numpy.ndarray
+            Foreground mask from background subtraction.
+
+        Returns
+        -------
+        list
+            Contours with at least 3 points.
+        """
+        threshed = cv2.morphologyEx(fgMask, cv2.MORPH_OPEN, _KERNEL_OPEN)
+        cnts, _ = cv2.findContours(threshed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cnts = _mergeCloseContours(list(cnts), _MERGE_DISTANCE)
+
+        result = np.zeros_like(threshed)
+        cv2.drawContours(result, cnts, -1, 255, thickness=cv2.FILLED)
+        threshed = cv2.morphologyEx(result, cv2.MORPH_ERODE, _KERNEL_ERODE)
+        cnts, _ = cv2.findContours(threshed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        return [cnt for cnt in cnts if cnt.shape[0] > 2]
+
+    def collectResults(self, includeCnts=False):
+        """
+        Standard level1detect variables plus the body/wing features.
+
+        Parameters
+        ----------
+        includeCnts : bool, optional
+            Passed to the VISSSlib method.
+
+        Returns
+        -------
+        xarray.Dataset
+            Particle properties with the additional float32 variables ``angle_body``,
+            ``FWL``, ``FWL_angle``, ``area_wings``, ``body_length``, ``body_width`` and
+            ``body_area`` (dimension ``pid``).
+        """
+        particleProps = super().collectResults(includeCnts=includeCnts)
+        for name in FEATURE_NAMES:
+            values = [getattr(part, name) for part in self.all.values()]
+            particleProps[name] = (("pid",), np.array(values, dtype=np.float32))
+            particleProps[name].attrs.update(_ATTRS[name])
+        return particleProps
+
+
+def _mergeCloseContours(cnts, minDistance):
+    """
+    Join contours that have points closer than ``minDistance`` pixels.
+
+    Reproduces the in-place algorithm of the original, including its flaws.
+    """
+    # LEGACY: the loops iterate over the live list. ``cnt1`` is fixed for one outer
+    # iteration, so when contour i absorbs a second contour j2 after having absorbed j1,
+    # cnts[i] is overwritten by cnt1 + j2 and the points of j1 (already emptied) are lost.
+    # Merging is also not transitive for contours that become close only through a merge.
+    # Bounding boxes (xmin, ymin, xmax, ymax) allow skipping the point distances of
+    # contours that are far apart. Empty contours get an infinitely far away box.
+    # Within one outer iteration only cnts[i] and the processed cnts[j] change, so the
+    # candidates for the inner loop can be found beforehand. The result is identical to
+    # the plain double loop, but it is much faster for noisy frames with many contours.
+    boxes = np.full((len(cnts), 4), np.inf)
+    boxes[:, 2:] = -np.inf
+    for k, cnt in enumerate(cnts):
+        boxes[k] = _box(cnt)
+    for i, cnt1 in enumerate(cnts):
+        if len(cnt1) == 0:
+            continue
+        box1 = boxes[i].copy()
+        dx = np.maximum(np.maximum(box1[0] - boxes[:, 2], boxes[:, 0] - box1[2]), 0)
+        dy = np.maximum(np.maximum(box1[1] - boxes[:, 3], boxes[:, 1] - box1[3]), 0)
+        near = np.flatnonzero(np.hypot(dx, dy) < minDistance)
+        for j in near:
+            cnt2 = cnts[j]
+            if i == j or len(cnt2) == 0:
+                continue
+            distance = cdist(cnt1.reshape(-1, 2), cnt2.reshape(-1, 2)).min()
+            if distance < minDistance:
+                cnts[i] = np.vstack([cnt1, cnt2])
+                boxes[i] = _box(cnts[i])
+                cnts[j] = np.array([])
+                boxes[j] = (np.inf, np.inf, -np.inf, -np.inf)
+    return [cnt for cnt in cnts if len(cnt) > 0]
+
+
+def _box(cnt):
+    """Bounding box (xmin, ymin, xmax, ymax) of a contour, infinitely far for empty ones."""
+    if len(cnt) == 0:
+        return (np.inf, np.inf, -np.inf, -np.inf)
+    xy = cnt.reshape(-1, 2)
+    return (*xy.min(axis=0), *xy.max(axis=0))
+
+
+def detectInsects(
+    fname,
+    config,
+    writeNc=True,
+    skipExisting=True,
+    stopAfter=None,
+    verbosity=0,
+    testing=[],
+):
+    """
+    Detect insects in a level 0 video file and estimate body and wing properties.
+
+    Wrapper around ``VISSSlib.detection.detectParticles`` with `InsectParticles`.
+    The result is the level1detect file of VISSSlib (in ``config.pathOut``) with the
+    additional insect variables.
+
+    Parameters
+    ----------
+    fname : str
+        Level 0 video file name.
+    config : addict.Dict
+        Settings, see `visssinsects.config.readSettings`.
+    writeNc : bool, optional
+        Write the netCDF files, default True.
+    skipExisting : bool, optional
+        Skip if the level1detect file exists, default True.
+    stopAfter : int or tuple, optional
+        Stop after this frame (testing).
+    verbosity : int, optional
+        Verbosity, default 0.
+    testing : list, optional
+        VISSSlib testing flags.
+
+    Returns
+    -------
+    xarray.Dataset or None
+        Particle properties, None if there is no data (or the file is skipped).
+    """
+    return VISSSlib.detection.detectParticles(
+        fname,
+        config,
+        testing=testing,
+        writeNc=writeNc,
+        stopAfter=stopAfter,
+        skipExisting=skipExisting,
+        verbosity=verbosity,
+        particlesClass=InsectParticles,
+    )

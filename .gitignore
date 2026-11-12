@@ -10,3 +10,4 @@ slurm-*.out
 # processed data lives on /projekt1, never in the repo
 /output/
 legacy/outputs/level1group.nc
+scripts/output/

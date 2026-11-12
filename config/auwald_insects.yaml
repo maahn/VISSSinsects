@@ -13,6 +13,10 @@ override:
     minDmax: 15
     minBlur: 3
     minArea: 0
+    # effective values of the original (hard-coded in the modified copy of VISSSlib.detection)
+    minContrast: 50
+    maxMovingObjects: 5
+    applyCanny2Particle: false  # the original skipped the particle Canny filter in practice
     cannyThreshold2: 35
     rejectBorderParticles: true  # as in the original code; the paper text claims the opposite (to be decided)
     backSubKW:
@@ -25,6 +29,11 @@ insects:
   # Level 0 screening reads the standard snow-processing level1detect files
   level0:
     standardLevel1detect: /projekt1/ag_maahn/data_obs_nobackup/auwald/visss_1.2/level1detect
+    # skip a camera file as heavy rain if both thresholds are exceeded. Against the crane rain gauge
+    # (Jun-Oct 2024): skips 2.0 % of files holding 55 % of all particles, 87 % of files with rain
+    # >= 0.2 mm/10 min, and 0.22 % of dry files.
+    rainMinParticles: 5000
+    rainMinFractionRound: 0.5
   ancillary:
     malaise: data/ancillary/data_biomass_17102024.csv
     weather: data/ancillary/180927-upls-31_KranWetter_1731592367_TD.xlsx
