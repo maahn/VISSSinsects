@@ -165,3 +165,20 @@ def test_angle_between_parallel_lines_is_not_nan():
     assert angle == pytest.approx(0, abs=1e-6)
     angle = bodywing._angleBetweenLines((0, 0), (1, 1), (5, 5), (-4, -4))
     assert angle == pytest.approx(np.pi, abs=1e-6)
+
+
+def test_line_outside_of_the_image_is_not_in_mask():
+    mask = np.full((20, 20), 255, np.uint8)
+    assert not bodywing._isLineInMask((100, 100), (120, 130), mask)
+
+
+def test_bugs_are_not_hidden(monkeypatch):
+    """Exceptions other than OpenCV errors are raised, not turned into NaN."""
+
+    def broken(*args, **kwargs):
+        raise NameError("boom")
+
+    monkeypatch.setattr(bodywing, "_forewing", broken)
+    cropped, mask, cnt = _insect_with_contour()
+    with pytest.raises(NameError):
+        bodyWingFeatures(cropped, mask, cnt, SLOPE)

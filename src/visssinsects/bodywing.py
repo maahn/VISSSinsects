@@ -19,8 +19,8 @@ Where the legacy logic is questionable it is reproduced anyway and marked with
 
 Fallbacks (as in the legacy code)
 
-* no histogram peak, no body contour, fewer than 5 contour points, or any exception during
-  the evaluation: all features are NaN,
+* no histogram peak, no body contour, fewer than 5 contour points, or an OpenCV error on
+  a degenerate shape: all features are NaN (other exceptions are not caught),
 * body found, no wing pixels: ``FWL`` and ``FWL_angle`` are NaN, ``area_wings`` is 0,
 * body found, wing found, but no wing line lies in the wing mask: ``FWL`` and
   ``FWL_angle`` are NaN, ``area_wings`` is the wing area.
@@ -83,12 +83,11 @@ def bodyWingFeatures(particleBoxCropped, particleBoxMask, cnt, slope):
         ``area_wings`` (mm2), ``body_length`` (mm), ``body_width`` (mm), ``body_area``
         (mm2). See the module docstring for the fallbacks.
     """
-    # LEGACY: the original wraps only the ellipse and wing part in a try/except that appends
-    # NaNs. Here everything is wrapped, which only matters for failures that crashed the
-    # original run (e.g. a particle without histogram peak).
+    # Only OpenCV errors on degenerate shapes (e.g. a body contour on which an ellipse
+    # cannot be fitted) give NaN. Anything else is a bug and is raised.
     try:
         return _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope)
-    except Exception:
+    except cv2.error:
         return _nanFeatures()
 
 
@@ -379,5 +378,6 @@ def _isLineInMask(tip, vertex, mask, threshold=0.7):
     cv2.line(lineImg, tuple(tip), tuple(vertex), 1, 1)
     linePixels = np.count_nonzero(lineImg)
     lineInMask = np.count_nonzero(np.bitwise_and(lineImg, mask))
-    # LEGACY: a line completely outside of the image has no pixels, ZeroDivisionError
+    if linePixels == 0:  # line completely outside of the image
+        return False
     return (lineInMask / linePixels) >= threshold
