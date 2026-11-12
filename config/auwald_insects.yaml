@@ -78,8 +78,11 @@ insects:
     minFramesLevel3: 7
     # forewing lengths above this [mm] are not plausible (body/wing split errors) and ignored
     maxFWL: 25
-    # sharp = median blur of the insect >= minBlur. 100 is the sharpness limit VISSSlib uses for particles in its rotation
-    # retrieval; of the 16 June leader tracks with >= 7 frames, about 27 % reach it (median blur 26, 75th percentile 117)
+    # sharp = median blur of the insect >= minBlur. FWL (and so biomass) is only meaningful for sharp insects: on blurry
+    # blobs the 'wing' is the blur halo. Median FWL by median blur on 16 June and 20 Aug (n = 7578 + 4275 insects):
+    # blur <= 30: 1.7-1.8 mm, 30-100: 1.0-1.2 mm, 100-300: 0.85 mm, > 300: 0.75-0.9 mm, i.e. it stops shrinking at about 100.
+    # 100 is also the sharpness limit VISSSlib uses for particles in its rotation retrieval. About 20 % of the insects
+    # (17-20 % of those with >= 7 frames) are sharp; blur quantiles 25/50/75/90 %: 8/16/55/300.
     minBlur: 100
     # Mazon et al. 2020: ln(W[mg]) = slope * ln(FWL[mm]) + intercept
     biomass: {slope: 1.89329, intercept: -2.40998}
