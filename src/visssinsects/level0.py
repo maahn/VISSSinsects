@@ -120,7 +120,7 @@ def intervalStatistics(fname):
     return stats
 
 
-def listFiles(config):
+def listFiles(config, period=None):
     """
     List the standard level1detect files of both cameras for the insect period.
 
@@ -130,6 +130,8 @@ def listFiles(config):
         Insect configuration; uses ``config.insects.level0.standardLevel1detect``
         (layout ``YYYY/MM/DD/level1detect_*.nc``), ``config.insects.period`` and the
         camera names ``config.leader`` and ``config.follower``.
+    period : tuple of int or str, optional
+        First and last day (YYYYMMDD) to list, default ``config.insects.period``.
 
     Returns
     -------
@@ -140,7 +142,8 @@ def listFiles(config):
         placeholder exist for the same time, only the netCDF file is listed.
     """
     path = config.insects.level0.standardLevel1detect
-    start, end = [pd.to_datetime(str(day)) for day in config.insects.period]
+    period = config.insects.period if period is None else period
+    start, end = [pd.to_datetime(str(day)) for day in period]
     cameras = {"leader": config.leader, "follower": config.follower}
 
     rows = []

@@ -38,3 +38,13 @@ insects:
     malaise: data/ancillary/data_biomass_17102024.csv
     weather: data/ancillary/180927-upls-31_KranWetter_1731592367_TD.xlsx
     solarTimes: data/ancillary/2024SolarTimesLeipzig.csv
+  # Level 2: tracking within one camera and 10-min file (visssinsects.tracking)
+  tracking:
+    # detections at most this many frames (1/fps) apart can belong to one track
+    maxFrameGap: 5
+    # largest plausible centroid displacement of one insect per frame [px]; larger jumps never join
+    maxJumpPx: 200
+    # weight of |log(area1/area2)| in the assignment cost (area ratio 4 -> 0.35)
+    sizeWeight: 0.25
+    # assignment cost (distance/maxJump + size term) above which a detection starts a new track
+    maxCost: 1.0
