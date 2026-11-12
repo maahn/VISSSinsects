@@ -48,10 +48,6 @@ _SAME_AXIS_PAIRS = ([0, 1], [1, 0], [2, 3], [3, 2])
 _RIGHT_ANGLES = (0, np.pi / 2, np.pi, 3 * np.pi / 2)
 
 
-class _LegacyFailure(Exception):
-    """Raised where the legacy code crashed (and its blanket ``except`` caught it)."""
-
-
 class _WingGeometry:
     """Ellipse vertices and wing mask shared by the wing tip evaluation."""
 
@@ -351,9 +347,13 @@ def _linesForTipA(geo, tip1, dists, orderA):
             return [(d, (tip1, v1m))]
         if a > b and _isLineInMask(tip1, v2m, geo.wingMask):
             return [(f, (tip1, v2m))]
-        # LEGACY: the original compared with an undefined name (``diff_22``) here, which
-        # raised a NameError whenever neither of the two conditions above applied.
-        raise _LegacyFailure("diff_22")
+        # neither line runs through the wing: take the better aligned vertex anyway
+        # (as in the other sectors; the original raised a NameError here)
+        if a < b:
+            return [(d, (tip1, v2))]
+        if a > b:
+            return [(f, (tip1, v2m))]
+        return []
     if sector == 3:
         a = _rightAngleDiff(_angleBetweenLines(tip1, v2m, v2m, v1m))
         b = _rightAngleDiff(_angleBetweenLines(tip1, v1, v1, v2))
@@ -431,7 +431,11 @@ def _linesForTipB(geo, tip1, tip2, dists, orderA):
             return [(d, (tip2, v1m))]  # LEGACY: see tip 1
         if a > b and _isLineInMask(tip2, v2m, geo.wingMask):
             return [(f, (tip2, v2m))]
-        raise _LegacyFailure("diff_22")  # LEGACY: undefined name, see tip 1
+        if a < b:
+            return [(d, (tip2, v2))]
+        if a > b:
+            return [(f, (tip2, v2m))]
+        return []
     if sector == 3:
         a = _rightAngleDiff(_angleBetweenLines(tip2, v2m, v2m, v1m))
         b = _rightAngleDiff(_angleBetweenLines(tip2, v1, v1, v2))

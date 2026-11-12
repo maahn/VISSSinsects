@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
+from visssinsects import bodywing
 from visssinsects.bodywing import FEATURE_NAMES, bodyWingFeatures
 
 SLOPE = 0.017  # pixel per micrometre, i.e. 58.8 um per pixel
@@ -63,3 +64,25 @@ def test_empty_image_gives_nan():
     res = bodyWingFeatures(cropped, mask, np.zeros((0, 1, 2), np.int32), SLOPE)
     assert set(res) == set(FEATURE_NAMES)
     assert all(np.isnan(v) for v in res.values())
+
+
+def _geometry(wingMask):
+    """Body ellipse with the major axis along x, centre (50, 50), half axes 30 and 10."""
+    vertices = [(80, 50), (20, 50), (50, 40), (50, 60)]
+    return bodywing._WingGeometry((50.0, 50.0), 0.0, vertices, wingMask)
+
+
+@pytest.mark.parametrize("tipFunc", ["A", "B"])
+def test_left_sector_without_wing_line_gives_a_line(tipFunc):
+    """Tip left of the body, no line in the wing mask: nearest aligned vertex is used."""
+    geo = _geometry(np.zeros((100, 100), np.uint8))
+    tip = (5, 48)
+    dists = [bodywing._distance(tip, v) for v in geo.vertices]
+    if tipFunc == "A":
+        lines = bodywing._linesForTipA(geo, tip, dists, np.argsort(dists))
+    else:
+        lines = bodywing._linesForTipB(geo, (0, 0), tip, dists, np.argsort(dists))
+    assert len(lines) == 1
+    length, (start, end) = lines[0]
+    assert start == tip
+    assert length == pytest.approx(bodywing._distance(start, end))
