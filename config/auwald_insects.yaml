@@ -42,14 +42,45 @@ insects:
     solarTimes: data/ancillary/2024SolarTimesLeipzig.csv
   # Level 2: tracking within one camera and 10-min file (visssinsects.tracking)
   tracking:
-    # detections at most this many frames (1/fps) apart can belong to one track
-    maxFrameGap: 5
-    # largest plausible centroid displacement of one insect per frame [px]; larger jumps never join
+    # detections at most this many frames (1/fps) apart can belong to one track. 140 frames = 1 s. With 5 frames
+    # (36 ms) flickering and defocused insects are split; on 16 June the leader has 2579 tracks for a gap of 5,
+    # 2110 for 20, 1565 for 140 and 1020 for 700 (no position limit). The time gaps between consecutive detections
+    # have no sharp break (flat in log(gap) from ~10 frames), but the position does: for pairs 20-40 frames apart
+    # 86 % of the pairs closer than 150 px are the same insect (excess over randomly paired positions), for
+    # 41-140 frames 72 %, for 141-700 frames only 58 % (and just 14 % of the pairs are that close). Crop mosaics
+    # of pairs of tracks 20-140 frames apart and < 150 px apart show mostly the same insect, those 140-700 frames
+    # apart nearly always different ones (see PLAN.md 4e).
+    maxFrameGap: 140
+    # largest plausible centroid displacement of one insect per frame [px]. The 95 % quantile of the displacement
+    # between consecutive frames is 50-65 px, 200 px is a generous limit of fast flights.
     maxJumpPx: 200
+    # displacement limit whatever the gap [px]: a flight path is random, so after a few frames the position says
+    # little about where the insect is; jumpPx * gap would allow the whole image (1280 px) after 7 frames.
+    # 150 px keeps 95 % of the same-insect pairs 2-5 frames apart (and 40-70 % at 21-140 frames).
+    maxDriftPx: 150
+    # cost added for a gap of maxFrameGap frames (linear in the gap). A pair at 140 frames then needs a distance
+    # below 0.7 * maxDriftPx = 105 px (purity 81 % at < 100 px for 41-140 frames) and a recently seen track is
+    # preferred over an old one when several are open.
+    gapWeight: 0.3
     # weight of |log(area1/area2)| in the assignment cost (area ratio 4 -> 0.35)
     sizeWeight: 0.25
-    # assignment cost (distance/maxJump + size term) above which a detection starts a new track
+    # assignment cost (distance/allowed + size term + gap term) above which a detection starts a new track
     maxCost: 1.0
+    # fragments: detections of one frame with bounding boxes closer than this [px] are one object (body and
+    # wings of one insect). 10 px is the contour merge distance of the detection. In half of the frames with
+    # more than one detection the closest pair is that close (16 June: 1190 of 2347 leader frames).
+    mergeDistancePx: 10
+    # parallel tracks: two tracks with detections in the same frames are one insect if they share at least
+    # minSharedFrames frames, these are at least minSharedFraction of the shorter track, and the median centroid
+    # distance is at most maxSeparationPx. Median separation of such pairs is bimodal: 20-80 px (pieces of one insect)
+    # and > 300 px (two insects), nothing between 100 and 300 px.
+    parallel:
+      enabled: true
+      minSharedFrames: 3
+      minSharedFraction: 0.5
+      maxSeparationPx: 100
+    # join tracks over the boundaries of the 10-min files (same cost, same maxFrameGap)
+    stitchFiles: true
   # Level 2.5: matching of leader and follower tracks (visssinsects.matching)
   matching:
     # a leader and a follower track are one insect if they share at least this many matched detection pairs
