@@ -234,7 +234,16 @@ subtraction and filters changed since 2024). Differences must be small or explai
   563 / 359; all fixes 6660 / 3133, 41 / 47 %, 449 / 278. Matched pairs 500 / 125 -> 434 / 101. The new code with the old
   parameters (gap 5, position check only) has 8668 / 4399, gap 140 alone 8009 / 3806, stitching alone 8668 / 4398,
   fragments alone 7242 / 3613.
-- Not yet explained: many tracks of 2 detections consist of two identical-looking blobs 350-750 px apart in consecutive frames.
+- **OPEN, investigate before the season run:** "alternating blobs". Identical round, defocused blobs alternate between two
+  positions 200–850 px apart from frame to frame. Both resulting tracks always have the same number of detections
+  (2/2, 3/3, 18/18, 37/37), and in A's frame nothing is visible at B's position. One object cannot do that. Candidate
+  causes:
+  - frame order or frame mapping (metaFrames, `record_id` → frame index; VISSSlib frameMapping fixes);
+  - two stationary objects (e.g. on the window) detected in alternate frames by the background subtraction;
+  - interleaved acquisition.
+  
+  Check consecutive raw frames of one example (mosaic: scratchpad `l23b/mosaics/old_tracks_jump_gt200px.png`).
+  If it is an artefact, remove these detections; currently they become two tracks and inflate counts.
 
 ## 5. Decisions (agreed 2026-11-12)
 
