@@ -1,0 +1,133 @@
+"""File names of the insect products (levels 2, 2.5 and 3) and 10-min interval handling.
+
+The level1detect files are written by VISSSlib (``VISSSlib.detection.detectParticles``)
+into ``config.pathOut``. The products of this package use the same directory layout
+``{pathOut}/{level}/YYYY/MM/DD`` and a similar file name, so that they sit next to the
+level1detect files.
+"""
+
+import glob
+import os
+import re
+
+import pandas as pd
+
+# file names of the products, e.g. level2track_V0.1.0_auwald_leader_20240616-000000.nc
+_reStamp = re.compile(r"_(?P<stamp>\d{8}(?:-\d{6})?)\.nc(?P<suffix>.*)$")
+_STATUS = {"": "ok", ".nodata": "nodata", ".broken.txt": "broken"}
+
+
+def levelDir(config, level, day):
+    """
+    Directory of a product for one day.
+
+    Parameters
+    ----------
+    config : addict.Dict
+        Settings with ``pathOut`` containing the placeholder ``{level}``.
+    level : str
+        Product name, e.g. ``level2track``.
+    day : str
+        Day as YYYYMMDD (longer strings are truncated).
+
+    Returns
+    -------
+    str
+    """
+    day = str(day)[:8]
+    base = config["pathOut"].format(
+        level=level, site=config.site, version=config.get("version", "")
+    )
+    return os.path.join(base, day[:4], day[4:6], day[6:8])
+
+
+def levelFile(config, level, camera, stamp):
+    """
+    File name of a product.
+
+    Parameters
+    ----------
+    config : addict.Dict
+        Settings.
+    level : str
+        Product name: ``level2track`` (per camera), ``level2match`` (both cameras),
+        ``level3insects`` (daily, both cameras).
+    camera : str
+        Camera name, or "both".
+    stamp : str or pandas.Timestamp
+        Start of the 10-min interval (YYYYMMDD-HHMMSS) or the day (YYYYMMDD).
+
+    Returns
+    -------
+    str
+        Full path.
+    """
+    from . import __version__
+
+    if isinstance(stamp, pd.Timestamp):
+        stamp = stamp.strftime("%Y%m%d-%H%M%S")
+    name = f"{level}_V{__version__}_{config.site}_{camera}_{stamp}.nc"
+    return os.path.join(levelDir(config, level, stamp), name)
+
+
+def intervalOf(time, graceSeconds=5):
+    """
+    10-min interval a file start time belongs to.
+
+    Videos often start a second before the full 10 min, so times up to
+    ``graceSeconds`` before a mark belong to the following interval (as in level 0).
+
+    Parameters
+    ----------
+    time : pandas.Timestamp or array-like
+        File start time(s).
+    graceSeconds : int, optional
+        Tolerance in seconds.
+
+    Returns
+    -------
+    pandas.Timestamp or pandas.DatetimeIndex
+    """
+    if isinstance(time, pd.Timestamp):
+        return (time + pd.Timedelta(seconds=graceSeconds)).floor("10min")
+    time = pd.DatetimeIndex(pd.to_datetime(time))
+    return (time + pd.Timedelta(seconds=graceSeconds)).floor("10min")
+
+
+def listIntervalFiles(config, level, camera, day, includeStatus=False):
+    """
+    List the product files of one camera for one day.
+
+    Parameters
+    ----------
+    config : addict.Dict
+        Settings.
+    level : str
+        Product name, e.g. ``level1detect`` or ``level2track``.
+    camera : str
+        Camera name (``config.leader`` or ``config.follower``).
+    day : str
+        Day as YYYYMMDD.
+    includeStatus : bool, optional
+        Also list the VISSSlib placeholder files ``*.nc.nodata`` (processed, no
+        particles) and ``*.nc.broken.txt`` (processing failed).
+
+    Returns
+    -------
+    pandas.DataFrame
+        Columns ``interval`` (see `intervalOf`), ``fname`` and ``status`` ("ok",
+        "nodata" or "broken"), sorted by time. Without ``includeStatus`` only the
+        netCDF files are listed.
+    """
+    pattern = os.path.join(levelDir(config, level, day), f"{level}_*{camera}*_*.nc*")
+    rows = []
+    for fname in sorted(glob.glob(pattern)):
+        match = _reStamp.search(fname)
+        if match is None:
+            continue
+        status = _STATUS.get(match.group("suffix"))
+        if status is None or (status != "ok" and not includeStatus):
+            continue
+        time = pd.to_datetime(match.group("stamp"), format="%Y%m%d-%H%M%S")
+        rows.append({"interval": intervalOf(time), "fname": fname, "status": status})
+    return pd.DataFrame(rows, columns=["interval", "fname", "status"])

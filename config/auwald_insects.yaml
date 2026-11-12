@@ -40,3 +40,49 @@ insects:
     malaise: data/ancillary/data_biomass_17102024.csv
     weather: data/ancillary/180927-upls-31_KranWetter_1731592367_TD.xlsx
     solarTimes: data/ancillary/2024SolarTimesLeipzig.csv
+  # Level 2: tracking within one camera and 10-min file (visssinsects.tracking)
+  tracking:
+    # detections at most this many frames (1/fps) apart can belong to one track
+    maxFrameGap: 5
+    # largest plausible centroid displacement of one insect per frame [px]; larger jumps never join
+    maxJumpPx: 200
+    # weight of |log(area1/area2)| in the assignment cost (area ratio 4 -> 0.35)
+    sizeWeight: 0.25
+    # assignment cost (distance/maxJump + size term) above which a detection starts a new track
+    maxCost: 1.0
+  # Level 2.5: matching of leader and follower tracks (visssinsects.matching)
+  matching:
+    # a leader and a follower track are one insect if they share at least this many matched detection pairs
+    minMatchedFrames: 1
+    # capture_id offset between the cameras: detections of the two cameras closer than searchSeconds are candidate
+    # pairs; the id difference with the most geometrically consistent pairs wins if it has at least minSamplesOffset
+    # pairs and minRatioOffset times as many as the runner-up (the time stamps of the cameras are only good to ~1 frame)
+    searchSeconds: 0.1
+    minSamplesOffset: 3
+    minRatioOffset: 1.5
+    # intervals without own estimate use the offset of the closest interval with one, at most this far away
+    # (on 16 June the offset is -117 frames all day)
+    maxOffsetGapHours: 3
+    # VISSSlib.matching.doMatch: Gaussian widths of the vertical position difference after rotation (Z [px]),
+    # of the difference of the bounding box heights (H [px]) and of the capture_id difference (I).
+    # Z and H are wider than the VISSSlib snow defaults (1.7, 1.2): for 16 June the robust spread of the pairs
+    # of consistent insect detections is about 2.5 px (Z) and 6 px (H), because wings are seen from two directions.
+    sigma: {Z: 2.5, H: 5.0, I: 0.01}
+    # widths of the integration intervals of doMatch (VISSSlib convention: one pixel / one frame)
+    delta: {Z: 0.5, Y: 0.5, H: 1, T: 0.00714, I: 1}
+    # pairs of detections with a joint probability below this are never matched
+    minProbability: 1.0e-10
+  # Level 3: one row per insect (visssinsects.level3)
+  level3:
+    # level 3 criterion of the paper: at least this many frames
+    minFramesLevel3: 7
+    # forewing lengths above this [mm] are not plausible (body/wing split errors) and ignored
+    maxFWL: 25
+    # sharp = median blur of the insect >= minBlur. FWL (and so biomass) is only meaningful for sharp insects: on blurry
+    # blobs the 'wing' is the blur halo. Median FWL by median blur on 16 June and 20 Aug (n = 7578 + 4275 insects):
+    # blur <= 30: 1.7-1.8 mm, 30-100: 1.0-1.2 mm, 100-300: 0.85 mm, > 300: 0.75-0.9 mm, i.e. it stops shrinking at about 100.
+    # 100 is also the sharpness limit VISSSlib uses for particles in its rotation retrieval. About 20 % of the insects
+    # (17-20 % of those with >= 7 frames) are sharp; blur quantiles 25/50/75/90 %: 8/16/55/300.
+    minBlur: 100
+    # Mazon et al. 2020: ln(W[mg]) = slope * ln(FWL[mm]) + intercept
+    biomass: {slope: 1.89329, intercept: -2.40998}
