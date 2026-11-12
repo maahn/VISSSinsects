@@ -124,3 +124,18 @@ def test_sectors_cover_the_full_circle(axisAngle):
         for offset in (-0.7, 0.0, 0.7):
             tipAngle = np.angle(np.exp(1j * (axisAngle + k * np.pi / 2 + offset)))
             assert bodywing._sector(tipAngle, axisAngle) == k
+
+
+@pytest.mark.parametrize("angle", range(0, 180, 15))
+def test_major_axis_vertices_lie_on_the_long_axis(angle):
+    """The first two vertices are the end points of the longer ellipse axis."""
+    img = np.zeros((120, 120), np.uint8)
+    cv2.ellipse(img, (60, 60), (40, 10), angle, 0, 360, 255, -1)
+    cnt = cv2.findContours(img, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0][0]
+    body = bodywing._fitBodyEllipse(cnt, SLOPE)
+    v1, v2, v1m, v2m = body["vertices"]
+    assert bodywing._distance(v1, v2) == pytest.approx(80, abs=4)
+    assert bodywing._distance(v1m, v2m) == pytest.approx(20, abs=4)
+    direction = np.array(v2) - np.array(v1)
+    expected = np.array([np.cos(np.deg2rad(angle)), np.sin(np.deg2rad(angle))])
+    assert abs(np.dot(direction, expected)) / np.linalg.norm(direction) > 0.99

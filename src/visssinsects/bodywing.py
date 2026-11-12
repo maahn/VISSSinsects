@@ -185,18 +185,20 @@ def _bodyThreshold(image):
 def _fitBodyEllipse(bodyContour, slope):
     """Fit an ellipse to the body and derive the end points of both axes."""
     ellipse = cv2.fitEllipse(bodyContour)
-    (centerX, centerY), (minorAxis, majorAxis), angle = ellipse
-    majorAxis, minorAxis = sorted([majorAxis, minorAxis], reverse=True)
-    if np.isnan(majorAxis) or np.isnan(minorAxis):
+    (centerX, centerY), (width, height), angle = ellipse
+    if np.isnan(width) or np.isnan(height):
         # LEGACY: the original executed ``return`` here, ending the whole detection run.
         return None
 
-    # LEGACY: OpenCV's angle belongs to the first returned axis (width). The code assumes
-    # that the major axis is perpendicular to it (angle + 90 deg) although the axes were
-    # sorted by length afterwards. For ellipses with width > height the "major" vertices
-    # lie on the minor axis.
-    angleRadMinor = np.deg2rad(angle)
-    angleRad = np.deg2rad(angle) + np.pi / 2
+    # OpenCV's angle is the direction of the first axis (width); the second axis (height)
+    # is perpendicular to it. Either of them can be the longer one.
+    if width >= height:
+        majorAxis, minorAxis, angleRadMajor = width, height, np.deg2rad(angle)
+    else:
+        majorAxis, minorAxis = height, width
+        angleRadMajor = np.deg2rad(angle) + np.pi / 2
+    angleRad = angleRadMajor
+    angleRadMinor = angleRadMajor + np.pi / 2
     halfMinor = minorAxis / 2
     halfMajor = majorAxis / 2
     v1minX = centerX + halfMinor * np.cos(angleRadMinor)
