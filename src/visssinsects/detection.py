@@ -5,7 +5,7 @@ The original insect processing (``legacy/code/detectionNewBodyPart.py``) was a m
 copy of an old ``VISSSlib.detection``. Here the standard VISSSlib detection is used with
 three small extensions through the hooks of ``VISSSlib.detection``:
 
-* `InsectParticles.findContours` reproduces the contour step of the original (morphology,
+* `InsectParticles.findContours` follows the contour step of the original (morphology,
   merging of nearby contours to join wings and body, erosion),
 * `InsectParticle` computes body and wing features
   (`visssinsects.bodywing.bodyWingFeatures`) for every accepted particle,
@@ -161,39 +161,64 @@ def _mergeCloseContours(cnts, minDistance):
     """
     Join contours that have points closer than ``minDistance`` pixels.
 
-    Reproduces the in-place algorithm of the original, including its flaws.
+    Contours are joined transitively: if A is close to B and B is close to C, all three
+    form one contour, whatever the order. All points of the joined contours are kept
+    (union-find on the "closer than" relation). The points of the members are
+    concatenated in the order of the input list; the joined contour takes the position
+    of its first member.
+
+    Parameters
+    ----------
+    cnts : list of numpy.ndarray
+        OpenCV contours.
+    minDistance : float
+        Contours with a point distance below this value (pixel) are joined.
+
+    Returns
+    -------
+    list of numpy.ndarray
+        Joined contours.
     """
-    # LEGACY: the loops iterate over the live list. ``cnt1`` is fixed for one outer
-    # iteration, so when contour i absorbs a second contour j2 after having absorbed j1,
-    # cnts[i] is overwritten by cnt1 + j2 and the points of j1 (already emptied) are lost.
-    # Merging is also not transitive for contours that become close only through a merge.
+    n = len(cnts)
     # Bounding boxes (xmin, ymin, xmax, ymax) allow skipping the point distances of
-    # contours that are far apart. Empty contours get an infinitely far away box.
-    # Within one outer iteration only cnts[i] and the processed cnts[j] change, so the
-    # candidates for the inner loop can be found beforehand. The result is identical to
-    # the plain double loop, but it is much faster for noisy frames with many contours.
-    boxes = np.full((len(cnts), 4), np.inf)
-    boxes[:, 2:] = -np.inf
-    for k, cnt in enumerate(cnts):
-        boxes[k] = _box(cnt)
-    for i, cnt1 in enumerate(cnts):
-        if len(cnt1) == 0:
+    # contours that are far apart.
+    boxes = np.array([_box(cnt) for cnt in cnts]).reshape(n, 4)
+    parent = list(range(n))
+
+    def find(k):
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+
+    for i in range(n - 1):
+        if len(cnts[i]) == 0:
             continue
-        box1 = boxes[i].copy()
-        dx = np.maximum(np.maximum(box1[0] - boxes[:, 2], boxes[:, 0] - box1[2]), 0)
-        dy = np.maximum(np.maximum(box1[1] - boxes[:, 3], boxes[:, 1] - box1[3]), 0)
-        near = np.flatnonzero(np.hypot(dx, dy) < minDistance)
-        for j in near:
-            cnt2 = cnts[j]
-            if i == j or len(cnt2) == 0:
+        rest = boxes[i + 1 :]
+        dx = np.maximum(
+            np.maximum(boxes[i, 0] - rest[:, 2], rest[:, 0] - boxes[i, 2]), 0
+        )
+        dy = np.maximum(
+            np.maximum(boxes[i, 1] - rest[:, 3], rest[:, 1] - boxes[i, 3]), 0
+        )
+        for j in i + 1 + np.flatnonzero(np.hypot(dx, dy) < minDistance):
+            if len(cnts[j]) == 0 or find(i) == find(j):
                 continue
-            distance = cdist(cnt1.reshape(-1, 2), cnt2.reshape(-1, 2)).min()
+            distance = cdist(cnts[i].reshape(-1, 2), cnts[j].reshape(-1, 2)).min()
             if distance < minDistance:
-                cnts[i] = np.vstack([cnt1, cnt2])
-                boxes[i] = _box(cnts[i])
-                cnts[j] = np.array([])
-                boxes[j] = (np.inf, np.inf, -np.inf, -np.inf)
-    return [cnt for cnt in cnts if len(cnt) > 0]
+                parent[find(j)] = find(i)
+
+    groups = {}
+    for k in range(n):
+        if len(cnts[k]) > 0:
+            groups.setdefault(find(k), []).append(k)
+    result = []
+    for members in sorted(groups.values(), key=lambda m: m[0]):
+        if len(members) == 1:
+            result.append(cnts[members[0]])
+        else:
+            result.append(np.vstack([cnts[k] for k in members]))
+    return result
 
 
 def _box(cnt):

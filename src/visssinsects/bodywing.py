@@ -19,8 +19,8 @@ Where the legacy logic is questionable it is reproduced anyway and marked with
 
 Fallbacks (as in the legacy code)
 
-* no histogram peak, no body contour, fewer than 5 contour points, or any exception during
-  the evaluation: all features are NaN,
+* no histogram peak, no body contour, fewer than 5 contour points, or an OpenCV error on
+  a degenerate shape: all features are NaN (other exceptions are not caught),
 * body found, no wing pixels: ``FWL`` and ``FWL_angle`` are NaN, ``area_wings`` is 0,
 * body found, wing found, but no wing line lies in the wing mask: ``FWL`` and
   ``FWL_angle`` are NaN, ``area_wings`` is the wing area.
@@ -48,10 +48,6 @@ _SAME_AXIS_PAIRS = ([0, 1], [1, 0], [2, 3], [3, 2])
 _RIGHT_ANGLES = (0, np.pi / 2, np.pi, 3 * np.pi / 2)
 
 
-class _LegacyFailure(Exception):
-    """Raised where the legacy code crashed (and its blanket ``except`` caught it)."""
-
-
 class _WingGeometry:
     """Ellipse vertices and wing mask shared by the wing tip evaluation."""
 
@@ -60,12 +56,7 @@ class _WingGeometry:
         # vertex1, vertex2 (major axis), vertex1min, vertex2min (minor axis)
         self.vertices = vertices
         self.wingMask = wingMask
-        self.sectors = [
-            (-math.pi / 4 + angleRad, math.pi / 4 + angleRad),
-            (math.pi / 4 + angleRad, 3 * math.pi / 4 + angleRad),
-            (3 * math.pi / 4 + angleRad, 5 * math.pi / 4 + angleRad),
-            (5 * math.pi / 4 + angleRad, 7 * math.pi / 4 + angleRad),
-        ]
+        self.angleRad = angleRad
 
 
 def bodyWingFeatures(particleBoxCropped, particleBoxMask, cnt, slope):
@@ -92,12 +83,11 @@ def bodyWingFeatures(particleBoxCropped, particleBoxMask, cnt, slope):
         ``area_wings`` (mm2), ``body_length`` (mm), ``body_width`` (mm), ``body_area``
         (mm2). See the module docstring for the fallbacks.
     """
-    # LEGACY: the original wraps only the ellipse and wing part in a try/except that appends
-    # NaNs. Here everything is wrapped, which only matters for failures that crashed the
-    # original run (e.g. a particle without histogram peak).
+    # Only OpenCV errors on degenerate shapes (e.g. a body contour on which an ellipse
+    # cannot be fitted) give NaN. Anything else is a bug and is raised.
     try:
         return _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope)
-    except Exception:
+    except cv2.error:
         return _nanFeatures()
 
 
@@ -108,8 +98,8 @@ def _nanFeatures():
 def _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope):
     threshold = _bodyThreshold(particleBoxCropped)
     if threshold is None:
-        # LEGACY: without a histogram peak the original used the thresholded image of the
-        # previous particle (stale variable) or crashed with a NameError.
+        # no histogram peak: no body/wing separation possible (the original reused the
+        # thresholded image of the previous particle or crashed with a NameError)
         return _nanFeatures()
     # pixels at or below the threshold are the dark body
     _, thresholded = cv2.threshold(
@@ -194,18 +184,20 @@ def _bodyThreshold(image):
 def _fitBodyEllipse(bodyContour, slope):
     """Fit an ellipse to the body and derive the end points of both axes."""
     ellipse = cv2.fitEllipse(bodyContour)
-    (centerX, centerY), (minorAxis, majorAxis), angle = ellipse
-    majorAxis, minorAxis = sorted([majorAxis, minorAxis], reverse=True)
-    if np.isnan(majorAxis) or np.isnan(minorAxis):
+    (centerX, centerY), (width, height), angle = ellipse
+    if np.isnan(width) or np.isnan(height):
         # LEGACY: the original executed ``return`` here, ending the whole detection run.
         return None
 
-    # LEGACY: OpenCV's angle belongs to the first returned axis (width). The code assumes
-    # that the major axis is perpendicular to it (angle + 90 deg) although the axes were
-    # sorted by length afterwards. For ellipses with width > height the "major" vertices
-    # lie on the minor axis.
-    angleRadMinor = np.deg2rad(angle)
-    angleRad = np.deg2rad(angle) + np.pi / 2
+    # OpenCV's angle is the direction of the first axis (width); the second axis (height)
+    # is perpendicular to it. Either of them can be the longer one.
+    if width >= height:
+        majorAxis, minorAxis, angleRadMajor = width, height, np.deg2rad(angle)
+    else:
+        majorAxis, minorAxis = height, width
+        angleRadMajor = np.deg2rad(angle) + np.pi / 2
+    angleRad = angleRadMajor
+    angleRadMinor = angleRadMajor + np.pi / 2
     halfMinor = minorAxis / 2
     halfMajor = majorAxis / 2
     v1minX = centerX + halfMinor * np.cos(angleRadMinor)
@@ -262,13 +254,12 @@ def _forewing(wingContours, geometry, slope):
         tip1, tip2 = tips
         distsA = [_distance(tip1, v) for v in vertices]
         distsB = [_distance(tip2, v) for v in vertices]
-        orderA = np.argsort(distsA)
         # the tip with the larger summed distance to the four vertices (the one farther
         # from the body) is evaluated
         if sum(distsA) > sum(distsB):
-            lines.extend(_linesForTipA(geometry, tip1, distsA, orderA))
+            lines.extend(_linesForTip(geometry, tip1, distsA))
         else:
-            lines.extend(_linesForTipB(geometry, tip1, tip2, distsB, orderA))
+            lines.extend(_linesForTip(geometry, tip2, distsB))
 
     # keep only lines that are (again) mostly inside the wing mask
     validLines = [
@@ -297,161 +288,43 @@ def _farthestPair(hullPoints):
     return tuple(int(x) for x in hullPoints[i]), tuple(int(x) for x in hullPoints[j])
 
 
-def _linesForTipA(geo, tip1, dists, orderA):
+# for each sector the two vertices (indices into the vertex list) that are candidates
+_SECTOR_CANDIDATES = ((0, 2), (2, 1), (1, 3), (3, 0))
+
+
+def _linesForTip(geo, tip, dists):
     """
-    Candidate wing lines (length, (tip, vertex)) if the first tip is the evaluated one.
+    Candidate wing lines (length, (tip, vertex)) for the wing tip that is evaluated.
 
     The four vertices are indexed 0 to 3 (major axis end 1, 2, minor axis end 1, 2).
     If the two closest vertices lie on the same axis, the closest vertex whose line runs
-    through the wing is taken. Otherwise the sector of the tip around the body decides
-    between two vertices.
+    through the wing is taken. Otherwise the sector of the tip around the body selects
+    two candidate vertices (the ends of the axes the tip points to). Of these, the one
+    whose line is closer to perpendicular or parallel to its axis wins if its line runs
+    through the wing mask. If it does not, the closest vertex with a line through the
+    wing mask is taken, as for the same-axis case (a line outside of the wing would be
+    dropped later anyway).
     """
-    c, d, e, f = dists
-    v1, v2, v1m, v2m = geo.vertices
     order = np.argsort(dists)
-
-    if list(order[:2]) in _SAME_AXIS_PAIRS:
-        for idx in order:
-            if _isLineInMask(tip1, geo.vertices[idx], geo.wingMask):
-                return [(dists[idx], (tip1, geo.vertices[idx]))]
-        return []
-
-    sector = _closestSector(_tipAngle(tip1, geo.center), geo.sectors)
-    if sector == 0:
-        a = _rightAngleDiff(_angleBetweenLines(tip1, v1, v1, v2))
-        b = _rightAngleDiff(_angleBetweenLines(tip1, v1m, v1m, v2m))
-        if a < b and _isLineInMask(tip1, v1, geo.wingMask):
-            return [(c, (tip1, v1))]
-        if a > b and _isLineInMask(tip1, v1m, geo.wingMask):
-            return [(e, (tip1, v1m))]
-        if a < b:
-            return [(c, (tip1, v1))]
-        if a > b:
-            return [(e, (tip1, v1m))]
-        return []
-    if sector == 1:
-        a = _rightAngleDiff(_angleBetweenLines(tip1, v1m, v1m, v2m))
-        b = _rightAngleDiff(_angleBetweenLines(tip1, v2, v2, v1))
-        if a < b and _isLineInMask(tip1, v1m, geo.wingMask):
-            return [(e, (tip1, v1m))]
-        if a > b and _isLineInMask(tip1, v2, geo.wingMask):
-            return [(d, (tip1, v2))]
-        # LEGACY: distance and vertex do not belong together in the two fall backs below
-        # (dist to vertex2 with vertex1min, and the other way round)
-        if a < b:
-            return [(d, (tip1, v1m))]
-        if a > b:
-            return [(e, (tip1, v2))]
-        return []
-    if sector == 2:
-        a = _rightAngleDiff(_angleBetweenLines(tip1, v2, v2, v1))
-        b = _rightAngleDiff(_angleBetweenLines(tip1, v2m, v2m, v1m))
-        if a < b and _isLineInMask(tip1, v2, geo.wingMask):
-            # LEGACY: distance to vertex2 but vertex1min stored as end point
-            return [(d, (tip1, v1m))]
-        if a > b and _isLineInMask(tip1, v2m, geo.wingMask):
-            return [(f, (tip1, v2m))]
-        # LEGACY: the original compared with an undefined name (``diff_22``) here, which
-        # raised a NameError whenever neither of the two conditions above applied.
-        raise _LegacyFailure("diff_22")
-    if sector == 3:
-        a = _rightAngleDiff(_angleBetweenLines(tip1, v2m, v2m, v1m))
-        b = _rightAngleDiff(_angleBetweenLines(tip1, v1, v1, v2))
-        if a < b and _isLineInMask(tip1, v2m, geo.wingMask):
-            return [(f, (tip1, v2m))]
-        if a > b and _isLineInMask(tip1, v1, geo.wingMask):
-            return [(c, (tip1, v1))]
-        if a < b:
-            return [(f, (tip1, v2m))]
-        if a > b:
-            return [(c, (tip1, v1))]
-        return []
-
-    # LEGACY: the sector bounds are not wrapped to +-pi, so the tip angle can fall outside
-    # of all sectors (sector None)
-    for idx in orderA:
-        if _isLineInMask(tip1, geo.vertices[idx], geo.wingMask):
-            return [(dists[idx], (tip1, geo.vertices[idx]))]
-    idx = np.argmin(dists)
-    return [(dists[idx], (tip1, geo.vertices[idx]))]
-
-
-def _linesForTipB(geo, tip1, tip2, dists, orderA):
-    """
-    Candidate wing lines if the second tip is the evaluated one.
-
-    Same logic as `_linesForTipA`, but the legacy code is a copy with several copy and
-    paste differences, which are reproduced.
-    """
-    c, d, e, f = dists
-    v1, v2, v1m, v2m = geo.vertices
-    order = np.argsort(dists)
-
-    if list(order[:2]) in _SAME_AXIS_PAIRS:
-        # LEGACY: no ``break`` (unlike tip 1), so every vertex with a line in the wing
-        # mask is added, up to four lines per tip. Lines outside the mask are dropped.
-        return [
-            (dists[idx], (tip2, geo.vertices[idx]))
-            for idx in order
-            if _isLineInMask(tip2, geo.vertices[idx], geo.wingMask)
+    if list(order[:2]) not in _SAME_AXIS_PAIRS:
+        first, second = _SECTOR_CANDIDATES[
+            _sector(_tipAngle(tip, geo.center), geo.angleRad)
         ]
+        a = _rightAngleDiff(_axisAngle(tip, geo.vertices, first))
+        b = _rightAngleDiff(_axisAngle(tip, geo.vertices, second))
+        for better, idx in ((a < b, first), (a > b, second)):
+            if better and _isLineInMask(tip, geo.vertices[idx], geo.wingMask):
+                return [(dists[idx], (tip, geo.vertices[idx]))]
+    for idx in order:
+        if _isLineInMask(tip, geo.vertices[idx], geo.wingMask):
+            return [(dists[idx], (tip, geo.vertices[idx]))]
+    return []
 
-    sector = _closestSector(_tipAngle(tip2, geo.center), geo.sectors)
-    if sector == 0:
-        a = _rightAngleDiff(_angleBetweenLines(tip2, v1, v1, v2))
-        b = _rightAngleDiff(_angleBetweenLines(tip2, v1m, v1m, v2m))
-        # LEGACY: mask tests use tip1 instead of tip2 in several places below, and the
-        # first branch stores tip1 as the line start
-        if a < b and _isLineInMask(tip2, v1, geo.wingMask):
-            return [(c, (tip1, v1))]
-        if a > b and _isLineInMask(tip1, v1m, geo.wingMask):
-            return [(e, (tip2, v1m))]
-        if a < b:
-            return [(c, (tip2, v1))]
-        if a > b:
-            return [(e, (tip2, v1m))]
-        return []
-    if sector == 1:
-        a = _rightAngleDiff(_angleBetweenLines(tip2, v1m, v1m, v2m))
-        b = _rightAngleDiff(_angleBetweenLines(tip2, v2, v2, v1))
-        if a < b and _isLineInMask(tip1, v1m, geo.wingMask):
-            return [(e, (tip2, v1m))]
-        if a > b and _isLineInMask(tip1, v2, geo.wingMask):
-            return [(d, (tip2, v2))]
-        # LEGACY: distance and vertex do not belong together (see tip 1)
-        if a < b:
-            return [(d, (tip2, v1m))]
-        if a > b:
-            return [(e, (tip2, v2))]
-        return []
-    if sector == 2:
-        a = _rightAngleDiff(_angleBetweenLines(tip2, v2, v2, v1))
-        b = _rightAngleDiff(_angleBetweenLines(tip2, v2m, v2m, v1m))
-        if a < b and _isLineInMask(tip2, v2, geo.wingMask):
-            return [(d, (tip2, v1m))]  # LEGACY: see tip 1
-        if a > b and _isLineInMask(tip2, v2m, geo.wingMask):
-            return [(f, (tip2, v2m))]
-        raise _LegacyFailure("diff_22")  # LEGACY: undefined name, see tip 1
-    if sector == 3:
-        a = _rightAngleDiff(_angleBetweenLines(tip2, v2m, v2m, v1m))
-        b = _rightAngleDiff(_angleBetweenLines(tip2, v1, v1, v2))
-        if a < b and _isLineInMask(tip2, v2m, geo.wingMask):
-            return [(f, (tip2, v2m))]
-        if a > b and _isLineInMask(tip1, v1, geo.wingMask):
-            return [(c, (tip2, v1))]
-        if a < b:
-            return [(f, (tip2, v2m))]
-        if a > b:
-            return [(c, (tip2, v1))]
-        return []
 
-    # LEGACY: sector None. The loop runs over the vertex order of tip 1 (sorted_a_indices)
-    # although distances and line start belong to tip 2.
-    for idx in orderA:
-        if _isLineInMask(tip2, geo.vertices[idx], geo.wingMask):
-            return [(dists[idx], (tip2, geo.vertices[idx]))]
-    idx = np.argmin(dists)
-    return [(dists[idx], (tip2, geo.vertices[idx]))]
+def _axisAngle(tip, vertices, idx):
+    """Angle between the line tip-vertex and the ellipse axis the vertex belongs to."""
+    other = {0: 1, 1: 0, 2: 3, 3: 2}[idx]
+    return _angleBetweenLines(tip, vertices[idx], vertices[idx], vertices[other])
 
 
 def _distance(p1, p2):
@@ -463,11 +336,22 @@ def _tipAngle(point, center):
     return math.atan2(point[1] - center[1], point[0] - center[0])
 
 
-def _closestSector(angle, sectorBoundaries):
-    for i, (start, end) in enumerate(sectorBoundaries):
-        if start <= angle <= end:
-            return i
-    return None
+def _sector(tipAngle, axisAngle):
+    """
+    Sector (0 to 3) of a tip around the body.
+
+    The sectors are the four quarters centred on the directions axisAngle + k 90 deg
+    (k = 0 to 3), i.e. around the end points of the two ellipse axes. The angle
+    difference is wrapped to +-pi, so every tip falls into exactly one sector.
+    """
+    delta = (tipAngle - axisAngle + math.pi) % (2 * math.pi) - math.pi
+    if -math.pi / 4 <= delta <= math.pi / 4:
+        return 0
+    if math.pi / 4 < delta <= 3 * math.pi / 4:
+        return 1
+    if -3 * math.pi / 4 <= delta < -math.pi / 4:
+        return 3
+    return 2
 
 
 def _angleBetweenLines(p1, p2, p3, p4):
@@ -477,7 +361,9 @@ def _angleBetweenLines(p1, p2, p3, p4):
     normProduct = np.linalg.norm(vector1) * np.linalg.norm(vector2)
     if normProduct == 0:
         return np.pi / 2
-    return np.abs(np.arccos(np.dot(vector1, vector2) / normProduct))
+    # rounding can give values slightly outside of [-1, 1], arccos would be NaN
+    cosine = np.clip(np.dot(vector1, vector2) / normProduct, -1.0, 1.0)
+    return np.arccos(cosine)
 
 
 def _rightAngleDiff(angle):
@@ -492,5 +378,6 @@ def _isLineInMask(tip, vertex, mask, threshold=0.7):
     cv2.line(lineImg, tuple(tip), tuple(vertex), 1, 1)
     linePixels = np.count_nonzero(lineImg)
     lineInMask = np.count_nonzero(np.bitwise_and(lineImg, mask))
-    # LEGACY: a line completely outside of the image has no pixels, ZeroDivisionError
+    if linePixels == 0:  # line completely outside of the image
+        return False
     return (lineInMask / linePixels) >= threshold

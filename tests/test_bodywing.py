@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
+from visssinsects import bodywing
 from visssinsects.bodywing import FEATURE_NAMES, bodyWingFeatures
 
 SLOPE = 0.017  # pixel per micrometre, i.e. 58.8 um per pixel
@@ -63,3 +64,121 @@ def test_empty_image_gives_nan():
     res = bodyWingFeatures(cropped, mask, np.zeros((0, 1, 2), np.int32), SLOPE)
     assert set(res) == set(FEATURE_NAMES)
     assert all(np.isnan(v) for v in res.values())
+
+
+def _geometry(wingMask):
+    """Body ellipse with the major axis along x, centre (50, 50), half axes 30 and 10."""
+    vertices = [(80, 50), (20, 50), (50, 40), (50, 60)]
+    return bodywing._WingGeometry((50.0, 50.0), 0.0, vertices, wingMask)
+
+
+def test_left_sector_without_preferred_line_takes_other_vertex():
+    """Tip left of the body, only the line to one vertex runs through the wing."""
+    mask = np.zeros((100, 100), np.uint8)
+    cv2.line(mask, (5, 48), (50, 60), 255, 1)
+    geo = _geometry(mask)
+    tip = (5, 48)
+    dists = [bodywing._distance(tip, v) for v in geo.vertices]
+    ((length, (start, end)),) = bodywing._linesForTip(geo, tip, dists)
+    assert start == tip and end == (50, 60)
+    assert length == pytest.approx(bodywing._distance(start, end))
+
+
+@pytest.mark.parametrize("tip", [(95, 52), (45, 95), (5, 48), (55, 5), (90, 90)])
+def test_line_length_belongs_to_line_end_points(tip):
+    """Whatever branch is taken, the stored length is the length of the stored line."""
+    geo = _geometry(np.full((100, 100), 255, np.uint8))
+    dists = [bodywing._distance(tip, v) for v in geo.vertices]
+    lines = bodywing._linesForTip(geo, tip, dists)
+    assert lines
+    for length, (start, end) in lines:
+        assert length == pytest.approx(bodywing._distance(start, end))
+
+
+def test_second_tip_uses_its_own_mask_tests_and_start_point():
+    """Evaluating tip 2 gives lines that start at tip 2 and are tested for tip 2."""
+    mask = np.zeros((100, 100), np.uint8)
+    # horizontal strip of wing from the left tip to the left end of the major axis
+    mask[45:55, 0:25] = 255
+    geo = _geometry(mask)
+    tip = (3, 50)
+    dists = [bodywing._distance(tip, v) for v in geo.vertices]
+    ((length, (start, end)),) = bodywing._linesForTip(geo, tip, dists)
+    assert start == tip and end == (20, 50)
+    assert length == pytest.approx(17.0)
+
+
+def test_same_axis_branch_stops_at_first_valid_line():
+    """Two nearest vertices on one axis: only the closest valid vertex is returned."""
+    mask = np.full((100, 100), 255, np.uint8)
+    geo = _geometry(mask)
+    tip = (50, 20)  # above the body, nearest are the minor axis vertices
+    dists = [bodywing._distance(tip, v) for v in geo.vertices]
+    assert len(bodywing._linesForTip(geo, tip, dists)) == 1
+
+
+@pytest.mark.parametrize("axisAngle", np.deg2rad([0, 60, 91, 150, 179, 200, 269]))
+def test_sectors_cover_the_full_circle(axisAngle):
+    """Every tip angle gives one of four sectors, centred on the axis directions."""
+    for k in range(4):
+        for offset in (-0.7, 0.0, 0.7):
+            tipAngle = np.angle(np.exp(1j * (axisAngle + k * np.pi / 2 + offset)))
+            assert bodywing._sector(tipAngle, axisAngle) == k
+
+
+@pytest.mark.parametrize("angle", range(0, 180, 15))
+def test_major_axis_vertices_lie_on_the_long_axis(angle):
+    """The first two vertices are the end points of the longer ellipse axis."""
+    img = np.zeros((120, 120), np.uint8)
+    cv2.ellipse(img, (60, 60), (40, 10), angle, 0, 360, 255, -1)
+    cnt = cv2.findContours(img, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0][0]
+    body = bodywing._fitBodyEllipse(cnt, SLOPE)
+    v1, v2, v1m, v2m = body["vertices"]
+    assert bodywing._distance(v1, v2) == pytest.approx(80, abs=4)
+    assert bodywing._distance(v1m, v2m) == pytest.approx(20, abs=4)
+    direction = np.array(v2) - np.array(v1)
+    expected = np.array([np.cos(np.deg2rad(angle)), np.sin(np.deg2rad(angle))])
+    assert abs(np.dot(direction, expected)) / np.linalg.norm(direction) > 0.99
+
+
+def test_no_histogram_peak_gives_nan_without_stale_state():
+    """A flat grey value histogram has no peak: NaN, also after a valid particle."""
+    cropped, mask, cnt = _insect_with_contour()
+    assert np.isfinite(bodyWingFeatures(cropped, mask, cnt, SLOPE)["body_length"])
+    flat = np.arange(1, 255, dtype=np.uint8)
+    flat = np.tile(np.arange(1, 255, dtype=np.uint8), (4, 1))
+    res = bodyWingFeatures(flat, np.full(flat.shape, 255, np.uint8), cnt, SLOPE)
+    assert all(np.isnan(v) for v in res.values())
+    # and the valid one is unaffected afterwards
+    assert np.isfinite(bodyWingFeatures(cropped, mask, cnt, SLOPE)["body_length"])
+
+
+def _insect_with_contour():
+    cropped, mask = _insect()
+    cnt = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0][0]
+    return cropped, mask, cnt
+
+
+def test_angle_between_parallel_lines_is_not_nan():
+    """Rounding of the cosine slightly above 1 must not give NaN."""
+    angle = bodywing._angleBetweenLines((0, 0), (3, 3), (0, 0), (7, 7))
+    assert angle == pytest.approx(0, abs=1e-6)
+    angle = bodywing._angleBetweenLines((0, 0), (1, 1), (5, 5), (-4, -4))
+    assert angle == pytest.approx(np.pi, abs=1e-6)
+
+
+def test_line_outside_of_the_image_is_not_in_mask():
+    mask = np.full((20, 20), 255, np.uint8)
+    assert not bodywing._isLineInMask((100, 100), (120, 130), mask)
+
+
+def test_bugs_are_not_hidden(monkeypatch):
+    """Exceptions other than OpenCV errors are raised, not turned into NaN."""
+
+    def broken(*args, **kwargs):
+        raise NameError("boom")
+
+    monkeypatch.setattr(bodywing, "_forewing", broken)
+    cropped, mask, cnt = _insect_with_contour()
+    with pytest.raises(NameError):
+        bodyWingFeatures(cropped, mask, cnt, SLOPE)
