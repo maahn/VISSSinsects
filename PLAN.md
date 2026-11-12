@@ -194,6 +194,25 @@ subtraction and filters changed since 2024). Differences must be small or explai
   particles. `detectInsects` now seeds the OpenCV RNG (`insects.randomSeed`), and repeated runs are identical.
   VISSSlib's standard processing has the same issue (follow-up for VISSSlib).
 
+## 4d. Levels 2–3: first end-to-end test (20240616, 20240820)
+
+- Merged: frame-gap tracking with Hungarian assignment, track matching via `VISSSlib.matching.doMatch`
+  (capture_id offset from geometrically consistent pairs, fallback to the nearest interval), and a per-insect Level 3
+  table with an interval table of observed time. Also a CLI (`python -m visssinsects detect|track|match|level3`).
+  Runtime per day with 8 jobs: detect 9–17 min; the other levels take < 1 min.
+- 16 June: 7,578 insects (500 matched); 20 Aug: 4,275 (125 matched). 44 % have ≥ 7 frames; `sharp` (median
+  blur ≥ 100) holds for 20 %, and sharp and ≥ 7 frames for 7–8 %.
+- The old final table had only 328 and 150 insects on these days. This is not inflation by the new code. The old
+  intermediate `level1group.nc` had 2,393 groups on 16 June, but from only 64 of 144 intervals: the old Level 0
+  dropped most of the busy night intervals, and the old Level 3 then used only the frames its grouping selected.
+  Per observed interval, old ~37 groups vs. new ~54 insects.
+- **Still to fix before seasonal processing:**
+  - Tracks are cut at the 10-min file boundaries → stitch across files.
+  - Several simultaneous fragments of one insect become separate tracks.
+  - `maxFrameGap = 5` frames (36 ms) splits flickering, defocused insects. Track count vs. gap on 16 June (leader):
+    5 → 2,579, 20 → 2,110, 140 (1 s) → 1,565, 700 → 1,020.
+  - Choose the gap from image crops of short tracks and justify it.
+
 ## 5. Decisions (agreed 2026-11-12)
 
 - **Detection.** Port it, then gate on a regression check against the existing `data_level2detect` (counts per interval,
