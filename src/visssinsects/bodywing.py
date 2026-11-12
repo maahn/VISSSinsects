@@ -362,7 +362,9 @@ def _angleBetweenLines(p1, p2, p3, p4):
     normProduct = np.linalg.norm(vector1) * np.linalg.norm(vector2)
     if normProduct == 0:
         return np.pi / 2
-    return np.abs(np.arccos(np.dot(vector1, vector2) / normProduct))
+    # rounding can give values slightly outside of [-1, 1], arccos would be NaN
+    cosine = np.clip(np.dot(vector1, vector2) / normProduct, -1.0, 1.0)
+    return np.arccos(cosine)
 
 
 def _rightAngleDiff(angle):

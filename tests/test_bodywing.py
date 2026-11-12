@@ -157,3 +157,11 @@ def _insect_with_contour():
     cropped, mask = _insect()
     cnt = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0][0]
     return cropped, mask, cnt
+
+
+def test_angle_between_parallel_lines_is_not_nan():
+    """Rounding of the cosine slightly above 1 must not give NaN."""
+    angle = bodywing._angleBetweenLines((0, 0), (3, 3), (0, 0), (7, 7))
+    assert angle == pytest.approx(0, abs=1e-6)
+    angle = bodywing._angleBetweenLines((0, 0), (1, 1), (5, 5), (-4, -4))
+    assert angle == pytest.approx(np.pi, abs=1e-6)
