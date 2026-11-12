@@ -48,3 +48,18 @@ insects:
     sizeWeight: 0.25
     # assignment cost (distance/maxJump + size term) above which a detection starts a new track
     maxCost: 1.0
+  # Level 2.5: matching of leader and follower tracks (visssinsects.matching)
+  matching:
+    # a leader and a follower track are one insect if they share at least this many matched detection pairs
+    minMatchedFrames: 1
+    # capture_id offset between the cameras is the mode of the id differences of detections closer than half
+    # a frame; at most nPointsOffset detections are used and at least minSamplesOffset simultaneous ones are needed
+    nPointsOffset: 500
+    minSamplesOffset: 3
+    # VISSSlib.matching.doMatch: Gaussian widths of the vertical position difference after rotation (Z [px]),
+    # of the difference of the bounding box heights (H [px]) and of the capture_id difference (I). VISSSlib defaults.
+    sigma: {Z: 1.7, H: 1.2, I: 0.01}
+    # widths of the integration intervals of doMatch (VISSSlib convention: one pixel / one frame)
+    delta: {Z: 0.5, Y: 0.5, H: 1, T: 0.00714, I: 1}
+    # pairs of detections with a joint probability below this are never matched
+    minProbability: 1.0e-10

@@ -1,0 +1,192 @@
+"""Command line interface: ``python -m visssinsects detect|track|match|level3 SETTINGS CASE``.
+
+CASE is a day (YYYYMMDD) or a range of days (YYYYMMDD-YYYYMMDD). The commands loop over
+the 10-min files of the days; the work itself is done in the modules `detection`,
+`tracking`, `matching` and `level3`.
+"""
+
+import argparse
+import os
+import time
+
+import pandas as pd
+import VISSSlib
+from joblib import Parallel, delayed
+from loguru import logger
+from VISSSlib import tools
+
+from . import level0, paths
+from .config import readSettings
+
+COMMANDS = ["detect", "track", "match", "level3"]
+
+
+def _cameras(config):
+    return {"leader": config.leader, "follower": config.follower}
+
+
+def rainSkipTable(config, day):
+    """
+    Level 0 screening of one day: which 10-min intervals are heavy rain.
+
+    The statistics are computed on the fly from the standard (snow) level1detect files.
+
+    Parameters
+    ----------
+    config : addict.Dict
+        Settings.
+    day : str
+        Day as YYYYMMDD.
+
+    Returns
+    -------
+    set of tuple
+        ``(interval, camera role)`` of the files flagged by `level0.isHeavyRain`.
+        Intervals without standard level1detect file are not in the set (processed).
+    """
+    files = level0.listFiles(config, period=(day, day))
+    if len(files) == 0:
+        return set()
+    stats = pd.DataFrame(
+        [level0.intervalStatistics(fname) for fname in files["fname"]],
+        index=files.index,
+    )
+    interval = paths.intervalOf(files["time"])
+    rain = level0.isHeavyRain(stats, config).values
+    return set(zip(interval[rain], files["camera"].values[rain]))
+
+
+def _detectOne(configFile, outdir, fname):
+    from .detection import detectInsects
+
+    logger.remove()
+    config = _load(configFile, outdir)
+    try:
+        detectInsects(fname, config, writeNc=True, skipExisting=True)
+    except Exception as e:  # keep the other files going
+        print("FAILED", fname, repr(e))
+    return fname
+
+
+def _load(configFile, outdir):
+    config = readSettings(configFile)
+    if outdir is not None:
+        config["pathOut"] = os.path.join(outdir, "{level}")
+        config["pathTmp"] = os.path.join(outdir, "{level}")
+        config["pathQuicklooks"] = os.path.join(outdir, "quicklooks_{level}")
+    return config
+
+
+def runDetect(config, configFile, outdir, case, jobs):
+    """Detect insects in all level 0 videos of a day, skipping heavy rain."""
+    jobList = []
+    skipped = 0
+    rain = rainSkipTable(config, case)
+    for role, camera in _cameras(config).items():
+        ff = VISSSlib.files.FindFiles(case, camera, config)
+        for fname in ff.listFiles("level0"):
+            stamp = os.path.basename(fname).split("_")[-2]
+            interval = paths.intervalOf(pd.to_datetime(stamp, format="%Y%m%d-%H%M%S"))
+            if (interval, role) in rain:
+                skipped += 1
+                continue
+            jobList.append(fname)
+    print(f"{case}: detecting {len(jobList)} videos, {skipped} skipped (heavy rain)")
+    Parallel(n_jobs=jobs)(
+        delayed(_detectOne)(configFile, outdir, fname) for fname in jobList
+    )
+
+
+def _intervalPairs(config, level, case):
+    """Leader and follower files of a day as table with one row per interval."""
+    tables = {}
+    for role, camera in _cameras(config).items():
+        tab = paths.listIntervalFiles(config, level, camera, case)
+        tables[role] = tab
+    return tables
+
+
+def _trackOne(configFile, outdir, fname, role, force):
+    from . import tracking
+
+    logger.remove()
+    config = _load(configFile, outdir)
+    return tracking.trackFile(fname, config, role, skipExisting=not force)
+
+
+def runTrack(config, configFile, outdir, case, jobs, force):
+    """Level 2: tracking of every level1detect file of a day."""
+    jobList = []
+    for role, camera in _cameras(config).items():
+        tab = paths.listIntervalFiles(config, "level1detect", camera, case)
+        jobList += [(fname, role) for fname in tab["fname"]]
+    print(f"{case}: tracking {len(jobList)} files")
+    Parallel(n_jobs=jobs)(
+        delayed(_trackOne)(configFile, outdir, fname, role, force)
+        for fname, role in jobList
+    )
+
+
+def _matchOne(configFile, outdir, lFile, fFile, interval, force):
+    from . import matching
+
+    logger.remove()
+    config = _load(configFile, outdir)
+    return matching.matchFile(lFile, fFile, interval, config, skipExisting=not force)
+
+
+def runMatch(config, configFile, outdir, case, jobs, force):
+    """Level 2.5: match leader and follower tracks of every 10-min interval."""
+    tabs = _intervalPairs(config, "level2track", case)
+    lTab = tabs["leader"].drop_duplicates("interval", keep="last").set_index("interval")
+    fTab = (
+        tabs["follower"].drop_duplicates("interval", keep="last").set_index("interval")
+    )
+    intervals = lTab.index.intersection(fTab.index)
+    print(f"{case}: matching {len(intervals)} intervals with both cameras")
+    Parallel(n_jobs=jobs)(
+        delayed(_matchOne)(
+            configFile, outdir, lTab.loc[i, "fname"], fTab.loc[i, "fname"], i, force
+        )
+        for i in intervals
+    )
+
+
+def runLevel3(config, case):
+    """Level 3: one row per insect for a day."""
+    from . import level3
+
+    return level3.processDay(config, case)
+
+
+def main(argv=None):
+    """Entry point of ``python -m visssinsects``."""
+    parser = argparse.ArgumentParser(prog="visssinsects", description=__doc__)
+    parser.add_argument("command", choices=COMMANDS)
+    parser.add_argument("settings", help="insect settings yaml")
+    parser.add_argument("case", help="YYYYMMDD or YYYYMMDD-YYYYMMDD")
+    parser.add_argument("--jobs", type=int, default=1, help="parallel processes")
+    parser.add_argument(
+        "--outdir",
+        default=None,
+        help="write products below this directory instead of config.pathOut (tests)",
+    )
+    parser.add_argument("--force", action="store_true", help="overwrite products")
+    args = parser.parse_args(argv)
+
+    config = _load(args.settings, args.outdir)
+    for case in tools.getCaseRange(args.case, config, endYesterday=False):
+        t0 = time.time()
+        if args.command == "detect":
+            runDetect(config, args.settings, args.outdir, case, args.jobs)
+        elif args.command == "track":
+            runTrack(config, args.settings, args.outdir, case, args.jobs, args.force)
+        elif args.command == "match":
+            runMatch(config, args.settings, args.outdir, case, args.jobs, args.force)
+        else:
+            runLevel3(config, case)
+        print(f"{case} {args.command}: {time.time() - t0:.0f} s")
+
+
+if __name__ == "__main__":
+    main()

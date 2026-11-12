@@ -1,0 +1,339 @@
+"""Level 2.5: match insect tracks of the leader and the follower camera.
+
+The camera geometry is taken from ``VISSSlib.matching``. Detections of the two cameras
+are matched frame by frame with ``VISSSlib.matching.doMatch``: the frame must be the
+same (``capture_id`` plus the offset between the cameras, estimated with
+``VISSSlib.tools.estimateCaptureIdDiffCore`` from the detections themselves), the
+vertical position must agree after the camera rotation (``calc_L_z_withOffsets``,
+rotation from ``config.rotate``) and the heights of the bounding boxes must be similar.
+
+A leader and a follower track are then the same insect if they share at least
+``minMatchedFrames`` matched detection pairs. Conflicts are resolved one to one, the
+pair of tracks with most shared detections first. Every insect is counted once:
+a matched pair of tracks is one insect, a leader or follower track without partner is
+one insect as well (insects outside the common volume are seen by one camera only).
+
+The parameters are in ``config.insects.matching``.
+"""
+
+import contextlib
+import io
+import os
+
+import numpy as np
+import pandas as pd
+import xarray as xr
+from VISSSlib import matching as vmatching
+from VISSSlib import tools
+
+from . import paths
+
+# variables needed for the matching of detections
+_MATCH_VARIABLES = [
+    "capture_time",
+    "capture_id",
+    "position_upperLeft",
+    "Droi",
+    "track_id",
+]
+
+
+def resolveTrackPairs(leaderTrack, followerTrack, score, minMatchedFrames):
+    """
+    Decide which leader and follower tracks are the same insect.
+
+    Parameters
+    ----------
+    leaderTrack, followerTrack : array-like of int
+        Track numbers of the leader and the follower detection of every matched
+        detection pair.
+    score : array-like of float
+        Match score of every detection pair (used to break ties).
+    minMatchedFrames : int
+        Minimum number of shared detection pairs of two tracks.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per insect seen by both cameras, with ``leader_track``,
+        ``follower_track`` and ``n_pairs``. Every track appears at most once; the
+        tracks with the most shared pairs are assigned first.
+    """
+    pairs = pd.DataFrame(
+        {
+            "leader_track": np.asarray(leaderTrack),
+            "follower_track": np.asarray(followerTrack),
+            "score": np.asarray(score, dtype=float),
+        }
+    )
+    columns = ["leader_track", "follower_track", "n_pairs"]
+    if len(pairs) == 0:
+        return pd.DataFrame(columns=columns, dtype=int)
+    counts = (
+        pairs.groupby(["leader_track", "follower_track"])
+        .agg(n_pairs=("score", "size"), score=("score", "sum"))
+        .reset_index()
+    )
+    counts = counts[counts["n_pairs"] >= minMatchedFrames]
+    counts = counts.sort_values(
+        ["n_pairs", "score", "leader_track", "follower_track"],
+        ascending=[False, False, True, True],
+    )
+    usedLeader, usedFollower, keep = set(), set(), []
+    for row in counts.itertuples():
+        if row.leader_track in usedLeader or row.follower_track in usedFollower:
+            continue
+        usedLeader.add(row.leader_track)
+        usedFollower.add(row.follower_track)
+        keep.append(row)
+    result = pd.DataFrame(
+        [(r.leader_track, r.follower_track, r.n_pairs) for r in keep], columns=columns
+    )
+    return result.astype(int).sort_values("leader_track").reset_index(drop=True)
+
+
+def _prepare(dat, fileStart):
+    """Slim, time-sorted dataset with the dimension ``fpid`` as used by VISSSlib."""
+    dat = dat[_MATCH_VARIABLES].isel(pid=np.argsort(dat["capture_time"].values))
+    dat["file_starttime"] = xr.DataArray(
+        [np.datetime64(fileStart, "ns")] * dat.sizes["pid"], coords=[dat.pid]
+    )
+    return dat.swap_dims({"pid": "fpid"})
+
+
+def estimateCaptureIdOffset(leader, follower, config):
+    """
+    Offset of ``capture_id`` between the cameras.
+
+    The most frequent difference of the capture ids of detections that are closer in
+    time than half a frame (``VISSSlib.tools.estimateCaptureIdDiffCore``).
+
+    Parameters
+    ----------
+    leader, follower : xarray.Dataset
+        Data prepared with dimension ``fpid``, sorted by ``capture_time``.
+    config : addict.Dict
+        Settings; uses ``config.fps`` and ``config.insects.matching``.
+
+    Returns
+    -------
+    int or None
+        follower minus leader capture id, None if it cannot be determined (too few
+        simultaneous detections or no clear value).
+    """
+    settings = config.insects.matching
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            offset, nSamples = tools.estimateCaptureIdDiffCore(
+                leader,
+                follower,
+                "fpid",
+                nPoints=settings.nPointsOffset,
+                maxDiffMs=1000 / config.fps / 2,
+                timeDim="capture_time",
+            )
+    except RuntimeError:
+        return None
+    if offset is None or nSamples < settings.minSamplesOffset:
+        return None
+    return int(offset)
+
+
+def matchDetections(leader, follower, config, interval):
+    """
+    Match detections of the leader and the follower camera frame by frame.
+
+    Parameters
+    ----------
+    leader, follower : xarray.Dataset
+        Level 2 track data of both cameras (dimension ``pid``) with ``track_id``.
+    config : addict.Dict
+        Settings.
+    interval : pandas.Timestamp
+        Start of the 10-min interval, selects the camera rotation from
+        ``config.rotate``.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per matched detection pair: ``leader_pid``, ``follower_pid``,
+        ``score``, ``leader_track``, ``follower_track``. Pairs in which the best
+        partners of the two cameras disagree (disputed by ``doMatch``) are dropped.
+    int or None
+        Capture id offset used (None if it could not be determined).
+    """
+    columns = ["leader_pid", "follower_pid", "score", "leader_track", "follower_track"]
+    empty = pd.DataFrame(columns=columns)
+    fileStart = interval.to_datetime64()
+    lDat = _prepare(leader, fileStart)
+    fDat = _prepare(follower, fileStart)
+
+    offset = estimateCaptureIdOffset(lDat, fDat, config)
+    if offset is None:
+        return empty, None
+
+    settings = config.insects.matching
+    rotate, _, _ = tools.getPrevRotationEstimates(interval.to_datetime64(), config)
+    sigma = dict(settings.sigma)
+    mu = {"Z": 0, "H": 0, "I": offset}
+    delta = dict(settings.delta)
+    with contextlib.redirect_stdout(io.StringIO()):
+        matched, disputed, _, _ = vmatching.doMatch(
+            lDat,
+            fDat,
+            sigma,
+            mu,
+            delta,
+            config,
+            rotate,
+            False,
+            minProp=settings.minProbability,
+        )
+    if matched is None:
+        return empty, offset
+
+    lPid = matched["pid"].sel(camera=config.leader).values
+    fPid = matched["pid"].sel(camera=config.follower).values
+    pairs = pd.DataFrame(
+        {
+            "leader_pid": lPid,
+            "follower_pid": fPid,
+            "score": matched["matchScore"].values,
+            "leader_track": matched["track_id"].sel(camera=config.leader).values,
+            "follower_track": matched["track_id"].sel(camera=config.follower).values,
+        }
+    )
+    # doMatch returns positions in the (sorted) input, translate to pids
+    disputedPairs = {
+        (int(lDat.pid.values[i]), int(fDat.pid.values[j])) for i, j in disputed
+    }
+    isDisputed = [
+        (int(a), int(b)) in disputedPairs for a, b in zip(lPid, fPid)
+    ]
+    return pairs[~np.array(isDisputed, dtype=bool)].reset_index(drop=True), offset
+
+
+def buildInsects(leaderTracks, followerTracks, matchedTracks):
+    """
+    One row per insect from the tracks of both cameras and the matched track pairs.
+
+    Parameters
+    ----------
+    leaderTracks, followerTracks : array-like of int
+        All track numbers of the leader and the follower in this interval.
+    matchedTracks : pandas.DataFrame
+        Output of `resolveTrackPairs`.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Columns ``leader_track``, ``follower_track`` (-1 if the camera did not see
+        the insect) and ``n_pairs`` (0 for unmatched insects). Matched insects come
+        first, then unmatched leader tracks, then unmatched follower tracks.
+    """
+    matchedL = set(matchedTracks["leader_track"])
+    matchedF = set(matchedTracks["follower_track"])
+    rows = [tuple(r) for r in matchedTracks[
+        ["leader_track", "follower_track", "n_pairs"]
+    ].itertuples(index=False)]
+    rows += [(int(t), -1, 0) for t in sorted(set(leaderTracks) - matchedL)]
+    rows += [(-1, int(t), 0) for t in sorted(set(followerTracks) - matchedF)]
+    return pd.DataFrame(rows, columns=["leader_track", "follower_track", "n_pairs"])
+
+
+def matchFile(leaderFile, followerFile, interval, config, skipExisting=True):
+    """
+    Level 2.5 for one 10-min interval.
+
+    Parameters
+    ----------
+    leaderFile, followerFile : str or None
+        level2track files of the interval; None (or a missing file) if the camera has
+        no tracks. Tracks of one camera only are insects seen by one camera.
+    interval : pandas.Timestamp
+        Start of the 10-min interval.
+    config : addict.Dict
+        Settings.
+    skipExisting : bool, optional
+        Do nothing if the output exists.
+
+    Returns
+    -------
+    str or None
+        Name of the level2match file, None if there are no tracks at all.
+    """
+    outName = paths.levelFile(config, "level2match", "both", interval)
+    if skipExisting and os.path.isfile(outName):
+        return outName
+
+    data = {}
+    for role, fname in (("leader", leaderFile), ("follower", followerFile)):
+        if fname is None:
+            data[role] = None
+            continue
+        with xr.open_dataset(fname) as ds:
+            data[role] = ds.load()
+    tracks = {
+        role: (
+            np.array([], dtype=int)
+            if dat is None
+            else dat["track"].values.astype(int)
+        )
+        for role, dat in data.items()
+    }
+    if len(tracks["leader"]) + len(tracks["follower"]) == 0:
+        return None
+
+    pairs = pd.DataFrame(
+        columns=["leader_pid", "follower_pid", "score", "leader_track", "follower_track"]
+    )
+    offset = None
+    if len(tracks["leader"]) > 0 and len(tracks["follower"]) > 0:
+        pairs, offset = matchDetections(data["leader"], data["follower"], config, interval)
+    matchedTracks = resolveTrackPairs(
+        pairs["leader_track"],
+        pairs["follower_track"],
+        pairs["score"],
+        config.insects.matching.minMatchedFrames,
+    )
+    insects = buildInsects(tracks["leader"], tracks["follower"], matchedTracks)
+
+    out = xr.Dataset(
+        {
+            "pair_leader_pid": (("pair",), pairs["leader_pid"].values.astype(np.int64)),
+            "pair_follower_pid": (
+                ("pair",),
+                pairs["follower_pid"].values.astype(np.int64),
+            ),
+            "pair_score": (("pair",), pairs["score"].values.astype(np.float32)),
+            "pair_leader_track": (
+                ("pair",),
+                pairs["leader_track"].values.astype(np.int32),
+            ),
+            "pair_follower_track": (
+                ("pair",),
+                pairs["follower_track"].values.astype(np.int32),
+            ),
+            "insect_leader_track": (
+                ("insect",),
+                insects["leader_track"].values.astype(np.int32),
+            ),
+            "insect_follower_track": (
+                ("insect",),
+                insects["follower_track"].values.astype(np.int32),
+            ),
+            "insect_n_pairs": (("insect",), insects["n_pairs"].values.astype(np.int32)),
+        }
+    )
+    out["insect_leader_track"].attrs["comment"] = "-1: not seen by the leader"
+    out["insect_follower_track"].attrs["comment"] = "-1: not seen by the follower"
+    out.attrs["interval"] = str(interval)
+    out.attrs["capture_id_offset"] = -999 if offset is None else offset
+    out.attrs["leader_file"] = "" if leaderFile is None else os.path.basename(leaderFile)
+    out.attrs["follower_file"] = (
+        "" if followerFile is None else os.path.basename(followerFile)
+    )
+    os.makedirs(os.path.dirname(outName), exist_ok=True)
+    out.to_netcdf(outName + ".tmp")
+    os.replace(outName + ".tmp", outName)
+    return outName
