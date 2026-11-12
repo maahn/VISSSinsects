@@ -104,45 +104,76 @@ def _prepare(dat, fileStart):
     return dat.swap_dims({"pid": "fpid"})
 
 
-def estimateCaptureIdOffset(leader, follower, config):
+def estimateCaptureIdOffset(leader, follower, config, rotate):
     """
-    Offset of ``capture_id`` between the cameras.
+    Offset of ``capture_id`` between the cameras of one file.
 
-    The most frequent difference of the capture ids of detections that are closer in
-    time than half a frame (``VISSSlib.tools.estimateCaptureIdDiffCore``).
+    The capture times of the two cameras agree only to about a frame, so
+    ``VISSSlib.tools.estimateCaptureIdDiffCore`` (the most frequent id difference of
+    detections that are closer than half a frame) is biased by one or two frames and
+    often fails for sparse insect data. Here every pair of detections that is less than
+    ``searchSeconds`` apart is a candidate. The id difference of a pair is counted if
+    the pair is geometrically consistent: the vertical position after the camera
+    rotation (``VISSSlib.matching.calc_L_z_withOffsets``) and the box height agree
+    within three standard deviations of ``config.insects.matching.sigma``. The id
+    difference with the most consistent pairs is the offset, if it has at least
+    ``minSamplesOffset`` pairs and ``minRatioOffset`` times as many as the runner-up.
 
     Parameters
     ----------
     leader, follower : xarray.Dataset
         Data prepared with dimension ``fpid``, sorted by ``capture_time``.
     config : addict.Dict
-        Settings; uses ``config.fps`` and ``config.insects.matching``.
+        Settings.
+    rotate : dict
+        Camera rotation for ``calc_L_z_withOffsets``.
 
     Returns
     -------
     int or None
-        follower minus leader capture id, None if it cannot be determined (too few
-        simultaneous detections or no clear value).
+        follower minus leader capture id, None if there is no clear value (too few
+        simultaneous detections).
     """
     settings = config.insects.matching
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            offset, nSamples = tools.estimateCaptureIdDiffCore(
-                leader,
-                follower,
-                "fpid",
-                nPoints=settings.nPointsOffset,
-                maxDiffMs=1000 / config.fps / 2,
-                timeDim="capture_time",
-            )
-    except RuntimeError:
+    lt = leader["capture_time"].values.astype("datetime64[ns]").astype("int64")
+    ft = follower["capture_time"].values.astype("datetime64[ns]").astype("int64")
+    window = int(settings.searchSeconds * 1e9)
+    lo = np.searchsorted(ft, lt - window, side="left")
+    hi = np.searchsorted(ft, lt + window, side="right")
+    count = hi - lo
+    if count.sum() == 0:
         return None
-    if offset is None or nSamples < settings.minSamplesOffset:
+    iLeader = np.repeat(np.arange(len(lt)), count)
+    iFollower = np.concatenate([np.arange(a, b) for a, b in zip(lo, hi)])
+
+    L_x, L_z, F_y, F_z = vmatching.get3DPosition(leader, follower, config)
+    L_zEst = vmatching.calc_L_z_withOffsets(
+        L_x[iLeader], F_y[iFollower], F_z[iFollower], **rotate
+    )
+    diffZ = L_z[iLeader] - L_zEst
+    height = "y"
+    diffH = (
+        follower["Droi"].sel(dim2D=height).values[iFollower]
+        - leader["Droi"].sel(dim2D=height).values[iLeader]
+    )
+    consistent = (np.abs(diffZ) < 3 * settings.sigma.Z) & (
+        np.abs(diffH) < 3 * settings.sigma.H
+    )
+    diffI = (
+        follower["capture_id"].values[iFollower] - leader["capture_id"].values[iLeader]
+    )[consistent]
+    if len(diffI) < settings.minSamplesOffset:
         return None
-    return int(offset)
+    values, counts = np.unique(diffI, return_counts=True)
+    order = np.argsort(counts)[::-1]
+    best = counts[order[0]]
+    second = counts[order[1]] if len(order) > 1 else 0
+    if best < settings.minSamplesOffset or best < settings.minRatioOffset * second:
+        return None
+    return int(values[order[0]])
 
 
-def matchDetections(leader, follower, config, interval):
+def matchDetections(leader, follower, config, interval, fallbackOffset=None):
     """
     Match detections of the leader and the follower camera frame by frame.
 
@@ -155,6 +186,9 @@ def matchDetections(leader, follower, config, interval):
     interval : pandas.Timestamp
         Start of the 10-min interval, selects the camera rotation from
         ``config.rotate``.
+    fallbackOffset : int, optional
+        Capture id offset to use if it cannot be estimated from this file (the offset
+        is constant for hours, see `estimateCaptureIdOffset`).
 
     Returns
     -------
@@ -164,6 +198,8 @@ def matchDetections(leader, follower, config, interval):
         partners of the two cameras disagree (disputed by ``doMatch``) are dropped.
     int or None
         Capture id offset used (None if it could not be determined).
+    bool
+        True if the offset was estimated from this file, False if it is the fallback.
     """
     columns = ["leader_pid", "follower_pid", "score", "leader_track", "follower_track"]
     empty = pd.DataFrame(columns=columns)
@@ -171,12 +207,14 @@ def matchDetections(leader, follower, config, interval):
     lDat = _prepare(leader, fileStart)
     fDat = _prepare(follower, fileStart)
 
-    offset = estimateCaptureIdOffset(lDat, fDat, config)
-    if offset is None:
-        return empty, None
-
     settings = config.insects.matching
     rotate, _, _ = tools.getPrevRotationEstimates(interval.to_datetime64(), config)
+    offset = estimateCaptureIdOffset(lDat, fDat, config, rotate)
+    estimated = offset is not None
+    if offset is None:
+        offset = fallbackOffset
+    if offset is None:
+        return empty, None, False
     sigma = dict(settings.sigma)
     mu = {"Z": 0, "H": 0, "I": offset}
     delta = dict(settings.delta)
@@ -193,7 +231,7 @@ def matchDetections(leader, follower, config, interval):
             minProp=settings.minProbability,
         )
     if matched is None:
-        return empty, offset
+        return empty, offset, estimated
 
     lPid = matched["det_id"].sel(camera=config.leader).values
     fPid = matched["det_id"].sel(camera=config.follower).values
@@ -211,7 +249,8 @@ def matchDetections(leader, follower, config, interval):
         (int(lDat.pid.values[i]), int(fDat.pid.values[j])) for i, j in disputed
     }
     isDisputed = [(int(a), int(b)) in disputedPairs for a, b in zip(lPid, fPid)]
-    return pairs[~np.array(isDisputed, dtype=bool)].reset_index(drop=True), offset
+    pairs = pairs[~np.array(isDisputed, dtype=bool)].reset_index(drop=True)
+    return pairs, offset, estimated
 
 
 def buildInsects(leaderTracks, followerTracks, matchedTracks):
@@ -245,7 +284,9 @@ def buildInsects(leaderTracks, followerTracks, matchedTracks):
     return pd.DataFrame(rows, columns=["leader_track", "follower_track", "n_pairs"])
 
 
-def matchFile(leaderFile, followerFile, interval, config, skipExisting=True):
+def matchFile(
+    leaderFile, followerFile, interval, config, skipExisting=True, fallbackOffset=None
+):
     """
     Level 2.5 for one 10-min interval.
 
@@ -260,6 +301,9 @@ def matchFile(leaderFile, followerFile, interval, config, skipExisting=True):
         Settings.
     skipExisting : bool, optional
         Do nothing if the output exists.
+    fallbackOffset : int, optional
+        Capture id offset if it cannot be estimated for this interval, see
+        `fileOffset`.
 
     Returns
     -------
@@ -295,10 +339,10 @@ def matchFile(leaderFile, followerFile, interval, config, skipExisting=True):
             "follower_track",
         ]
     )
-    offset = None
+    offset, estimated = None, False
     if len(tracks["leader"]) > 0 and len(tracks["follower"]) > 0:
-        pairs, offset = matchDetections(
-            data["leader"], data["follower"], config, interval
+        pairs, offset, estimated = matchDetections(
+            data["leader"], data["follower"], config, interval, fallbackOffset
         )
     matchedTracks = resolveTrackPairs(
         pairs["leader_track"],
@@ -339,6 +383,7 @@ def matchFile(leaderFile, followerFile, interval, config, skipExisting=True):
     out["insect_follower_track"].attrs["comment"] = "-1: not seen by the follower"
     out.attrs["interval"] = str(interval)
     out.attrs["capture_id_offset"] = -999 if offset is None else offset
+    out.attrs["capture_id_offset_estimated"] = int(estimated)
     out.attrs["leader_file"] = (
         "" if leaderFile is None else os.path.basename(leaderFile)
     )
@@ -349,3 +394,62 @@ def matchFile(leaderFile, followerFile, interval, config, skipExisting=True):
     out.to_netcdf(outName + ".tmp")
     os.replace(outName + ".tmp", outName)
     return outName
+
+
+def fileOffset(leaderFile, followerFile, interval, config):
+    """
+    Capture id offset between the cameras estimated from one interval.
+
+    Parameters
+    ----------
+    leaderFile, followerFile : str
+        level2track files of the interval.
+    interval : pandas.Timestamp
+        Start of the interval.
+    config : addict.Dict
+        Settings.
+
+    Returns
+    -------
+    int or None
+        See `estimateCaptureIdOffset`.
+    """
+    with xr.open_dataset(leaderFile) as ds:
+        leader = ds.load()
+    with xr.open_dataset(followerFile) as ds:
+        follower = ds.load()
+    rotate, _, _ = tools.getPrevRotationEstimates(interval.to_datetime64(), config)
+    fileStart = interval.to_datetime64()
+    return estimateCaptureIdOffset(
+        _prepare(leader, fileStart), _prepare(follower, fileStart), config, rotate
+    )
+
+
+def fallbackOffsets(offsets, config):
+    """
+    Offset for intervals without own estimate: the closest estimate in time.
+
+    Parameters
+    ----------
+    offsets : pandas.Series
+        Estimated offsets (NaN or None where it failed), indexed by interval start.
+    config : addict.Dict
+        Settings; ``insects.matching.maxOffsetGapHours`` limits the distance.
+
+    Returns
+    -------
+    pandas.Series
+        Offset of the closest interval with an estimate within the limit, NaN if
+        there is none.
+    """
+    known = offsets.dropna()
+    limit = pd.Timedelta(hours=config.insects.matching.maxOffsetGapHours)
+    out = {}
+    for interval in offsets.index:
+        if len(known) == 0:
+            out[interval] = np.nan
+            continue
+        distance = np.abs(known.index - interval)
+        nearest = np.argmin(distance)
+        out[interval] = known.iloc[nearest] if distance[nearest] <= limit else np.nan
+    return pd.Series(out, dtype=float)

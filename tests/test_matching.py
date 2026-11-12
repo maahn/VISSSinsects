@@ -92,7 +92,7 @@ def test_match_detections_and_tracks(config):
     framesA = np.arange(6)
     leaderX = np.concatenate([300 + 5 * framesA, [100, 110, 120]])
     followerX = np.concatenate([500 + 3 * framesA, [800, 810, 820]])
-    followerY = np.concatenate([400 - 4 * framesA, [600, 600, 600]])
+    followerY = np.concatenate([400 - 25 * framesA, [600, 600, 600]])
     # follower: A in frames 0..5, C in frames 40..42; leader: A, then B
     fFrames = np.concatenate([framesA, [40, 41, 42]])
     fX = followerX
@@ -109,7 +109,10 @@ def test_match_detections_and_tracks(config):
     lTrack = [0] * 6 + [1] * 3
     leader = _dataset(lFrames, leaderX, lY, lTrack)
 
-    pairs, offset = matching.matchDetections(leader, follower, config, interval)
+    pairs, offset, estimated = matching.matchDetections(
+        leader, follower, config, interval
+    )
+    assert estimated
     assert offset == OFFSET
     assert len(pairs) == 6
     assert set(pairs["leader_track"]) == {0} and set(pairs["follower_track"]) == {0}

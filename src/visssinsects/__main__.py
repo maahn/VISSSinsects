@@ -9,13 +9,14 @@ import argparse
 import os
 import time
 
+import numpy as np
 import pandas as pd
 import VISSSlib
 from joblib import Parallel, delayed
 from loguru import logger
 from VISSSlib import tools
 
-from . import level0, paths
+from . import level0, matching, paths
 from .config import readSettings
 
 COMMANDS = ["detect", "track", "match", "level3"]
@@ -127,16 +128,35 @@ def runTrack(config, configFile, outdir, case, jobs, force):
     )
 
 
-def _matchOne(configFile, outdir, lFile, fFile, interval, force):
-    from . import matching
+def _offsetOne(configFile, outdir, lFile, fFile, interval):
 
     logger.remove()
     config = _load(configFile, outdir)
-    return matching.matchFile(lFile, fFile, interval, config, skipExisting=not force)
+    return matching.fileOffset(lFile, fFile, interval, config)
+
+
+def _matchOne(configFile, outdir, lFile, fFile, interval, force, fallbackOffset):
+
+    logger.remove()
+    config = _load(configFile, outdir)
+    return matching.matchFile(
+        lFile,
+        fFile,
+        interval,
+        config,
+        skipExisting=not force,
+        fallbackOffset=fallbackOffset,
+    )
 
 
 def runMatch(config, configFile, outdir, case, jobs, force):
-    """Level 2.5: match leader and follower tracks of every 10-min interval."""
+    """
+    Level 2.5: match leader and follower tracks of every 10-min interval.
+
+    First the capture id offset between the cameras is estimated for every interval with
+    tracks in both cameras, then the intervals are matched; intervals without a clear
+    estimate use the one of the closest interval.
+    """
     tabs = _intervalPairs(config, "level2track", case)
     lTab, fTab = [
         tabs[role].drop_duplicates("interval", keep="last").set_index("interval")
@@ -144,7 +164,16 @@ def runMatch(config, configFile, outdir, case, jobs, force):
     ]
     # intervals seen by one camera only are processed too: their tracks are insects
     intervals = lTab.index.union(fTab.index)
-    print(f"{case}: matching {len(intervals)} intervals")
+    both = lTab.index.intersection(fTab.index)
+    print(f"{case}: matching {len(intervals)} intervals, {len(both)} with both cameras")
+    estimates = Parallel(n_jobs=jobs)(
+        delayed(_offsetOne)(
+            configFile, outdir, lTab.loc[i, "fname"], fTab.loc[i, "fname"], i
+        )
+        for i in both
+    )
+    offsets = pd.Series([np.nan if e is None else e for e in estimates], index=both)
+    fallback = matching.fallbackOffsets(offsets, config).reindex(intervals)
     Parallel(n_jobs=jobs)(
         delayed(_matchOne)(
             configFile,
@@ -153,6 +182,7 @@ def runMatch(config, configFile, outdir, case, jobs, force):
             fTab["fname"].get(i),
             i,
             force,
+            None if np.isnan(fallback[i]) else int(fallback[i]),
         )
         for i in intervals
     )
