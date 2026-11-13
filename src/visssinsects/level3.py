@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from . import paths
+from . import paths, rain
 
 
 def biomass(FWL, config):
@@ -283,13 +283,14 @@ def insectTable(intervals, config):
     return table.reset_index(drop=True)
 
 
-def observedIntervals(config, day):
+def intervalTable(config, day):
     """
-    Which 10-min intervals of a day were processed for which camera.
+    Status, rain and counts of every 10-min interval of a day and camera.
 
     An interval is observed by a camera if its level1detect file (or the VISSSlib
-    placeholder for "no particles") exists. Intervals skipped because of heavy rain or
-    without video are not observed.
+    placeholder for "no particles") exists. Intervals skipped because of heavy rain
+    are observed rain, intervals without video are a data gap. See
+    `visssinsects.rain.intervalRain`.
 
     Parameters
     ----------
@@ -301,25 +302,13 @@ def observedIntervals(config, day):
     Returns
     -------
     pandas.DataFrame
-        Index ``interval``; columns ``leader_observed`` and ``follower_observed``.
+        Index ``interval`` (all 144 of the day); the columns of
+        `visssinsects.rain.intervalRain` plus ``leader_observed`` and
+        ``follower_observed``.
     """
-    tabs = {}
-    for role in ("leader", "follower"):
-        tab = paths.listIntervalFiles(
-            config,
-            "level1detect",
-            config[role],
-            day,
-            includeStatus=True,
-            byInterval=True,
-        )
-        tabs[role] = pd.Series(
-            tab["status"].isin(["ok", "nodata"]).values, tab.interval
-        )
-        tabs[role] = tabs[role].groupby(level=0).any()
-    out = pd.DataFrame(tabs).fillna(False).astype(bool)
-    out.columns = ["leader_observed", "follower_observed"]
-    out.index.name = "interval"
+    out = rain.intervalRain(config, day)
+    for role in rain.ROLES:
+        out[f"{role}_observed"] = out[f"{role}_status"] == "observed"
     return out
 
 
@@ -336,6 +325,11 @@ def processDay(config, day, skipExisting=False):
     ``n_frames_follower``, ``Dmax_max``, ``Dmax_median`` [mm], ``area_median`` [mm²],
     ``body_length`` [mm], ``FWL`` [mm], ``biomass_mg``, ``blur_median``,
     ``enough_frames``, ``sharp``. See `insectFeatures`.
+
+    The interval table (dimension ``interval``, all 144 of the day) holds per camera
+    role the status (observed, heavy_rain, no_video, failed, missing), the number of
+    detections and of round ones (raindrops), the level 0 statistics, the
+    ``{role}_observed`` flags and ``n_insects``. See `intervalTable`.
 
     Parameters
     ----------
@@ -354,8 +348,9 @@ def processDay(config, day, skipExisting=False):
     outName = paths.levelFile(config, "level3insects", "both", day)
     if skipExisting and os.path.isfile(outName):
         return outName
-    observed = observedIntervals(config, day)
-    if len(observed) == 0:
+    observed = intervalTable(config, day)
+    statuses = observed[[f"{role}_status" for role in rain.ROLES]]
+    if (statuses == "missing").all().all():
         return None
     # level2track files of both cameras
     tracks = {
@@ -418,8 +413,9 @@ def readSeason(config, days=None):
     pandas.DataFrame
         One row per insect of all days.
     pandas.DataFrame
-        One row per 10-min interval with ``leader_observed``, ``follower_observed``
-        and ``n_insects``; use it to normalise counts by the observed time.
+        One row per 10-min interval with ``leader_observed``, ``follower_observed``,
+        ``n_insects`` and the rain and status columns of `intervalTable`; use it to
+        normalise counts by the observed time.
     """
     if days is None:
         start, end = [pd.to_datetime(str(d)) for d in config.insects.period]
@@ -432,7 +428,7 @@ def readSeason(config, days=None):
         with xr.open_dataset(fname) as ds:
             ds = ds.load()
         intervals.append(
-            ds[["leader_observed", "follower_observed", "n_insects"]].to_dataframe()
+            ds[[v for v in ds.data_vars if ds[v].dims == ("interval",)]].to_dataframe()
         )
         if "insect_id" in ds.dims and ds.sizes["insect_id"] > 0:
             insects.append(ds.drop_dims("interval").to_dataframe().reset_index())
