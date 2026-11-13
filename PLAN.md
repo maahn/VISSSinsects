@@ -301,6 +301,23 @@ subtraction and filters changed since 2024). Differences must be small or explai
   missing 411/412. 5.1 % of the leader detections in observed intervals are round. Loky semaphore errors on the nodes
   made 16 days retry detection once (season.sh retry), all succeeded.
 
+## 4g. Season analysis (2026-11-13)
+
+`visssinsects.analysis`: insects of a sample (`all`, `level3` = >= 7 frames any blur, `sharp` = level3 and sharp) per
+**usable** interval (both cameras observed: 14,400 intervals = 2,400 h); rates per observed hour; diel cycle in local
+mean solar time, mean over days with SE over days; Malaise comparison per Malaise sample period; gauge time stamp =
+end of interval (`weatherStampAtEnd`); rain events from the gauge (gaps <= 30 min, >= 60 min dry before, classes by
+peak 10-min rate, AMS 2.5 / 7.6 mm/h): 142 events (107 light, 13 moderate, 22 heavy), median 30 min, median 26 % of
+their intervals with video.
+
+**Night = light attraction (decided by Max: analyse day and night separately).** 86 % of the level3 insects are at
+night (between sunset and sunrise): 300-410 per hour at 22-01 local solar time vs 8-30 per hour by day, up to 900 per
+10 min; median gap between insects 2 s at night vs 45 s by day; night insects are larger (FWL of sharp ones 2.7 vs
+1.4 mm) and blurrier (9 vs 22 % sharp). Interpretation: insects attracted by the VISSS backlight, circling it and
+counted several times (tracks split after 1 s). So: the diel cycle shows the full day with night as its own regime
+and the light attraction discussed; meteorology, Malaise and rain analyses use **daytime** rates
+(`intervalCounts(..., when="day")`), night only as sensitivity.
+
 ## 5. Decisions (agreed 2026-11-12)
 
 - **Detection.** Port it, then gate on a regression check against the existing `data_level2detect` (counts per interval,

@@ -94,7 +94,7 @@ def selectInsects(insects, sample):
     raise ValueError(f"unknown sample {sample}")
 
 
-def intervalCounts(insects, intervals, sample="level3", by=None, bins=None):
+def intervalCounts(insects, intervals, sample="level3", by=None, bins=None, when="all"):
     """
     Number of insects per usable interval, optionally per class.
 
@@ -109,14 +109,26 @@ def intervalCounts(insects, intervals, sample="level3", by=None, bins=None):
     bins : sequence of float, optional
         Class edges for ``by`` (left-closed). Insects outside the bins or without a
         value are dropped.
+    when : str, optional
+        ``all``, ``day`` (between sunrise and sunset) or ``night``. Night counts are
+        dominated by insects attracted by the VISSS backlight (and counted several
+        times while they circle it), so rates that describe the natural activity
+        use ``day``.
 
     Returns
     -------
     pandas.DataFrame
-        Index: the usable intervals; one column ``n`` or one column per class
-        (``pandas.Interval``).
+        Index: the usable intervals (of the day or night); one column ``n`` or one
+        column per class (``pandas.Interval``).
     """
-    usable = intervals.index[intervals["usable"]]
+    keep = intervals["usable"].astype(bool)
+    if when == "day":
+        keep &= intervals["daylight"].astype(bool)
+    elif when == "night":
+        keep &= ~intervals["daylight"].astype(bool)
+    elif when != "all":
+        raise ValueError(f"unknown when {when}")
+    usable = intervals.index[keep]
     sel = insects[selectInsects(insects, sample)]
     if by is None:
         counts = sel.groupby("interval_start").size().to_frame("n")

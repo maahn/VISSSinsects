@@ -111,3 +111,13 @@ def test_rainEvents():
     )
     assert comp["n"].tolist() == [6, 0, 0, 0]
     assert comp["raining"].tolist() == [False, True, False, True]
+
+
+def test_intervalCounts_day_night():
+    iv = _intervals()
+    iv["daylight"] = (iv.index.hour >= 6) & (iv.index.hour < 18)
+    ins = _insects(["2024-07-01 03:00", "2024-07-01 12:00", "2024-07-01 12:00"])
+    day = analysis.intervalCounts(ins, iv, when="day")
+    night = analysis.intervalCounts(ins, iv, when="night")
+    assert day["n"].sum() == 2 and night["n"].sum() == 1
+    assert len(day) + len(night) == len(iv)
