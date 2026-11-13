@@ -95,12 +95,32 @@ def _nanFeatures():
     return {name: np.nan for name in FEATURE_NAMES}
 
 
-def _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope):
+def bodyWingGeometry(particleBoxCropped, particleBoxMask, slope):
+    """
+    Body/wing split of one detection with the shapes needed to draw it.
+
+    Same computation as `bodyWingFeatures`, used for figures.
+
+    Parameters
+    ----------
+    particleBoxCropped, particleBoxMask : numpy.ndarray
+        See `bodyWingFeatures`.
+    slope : float
+        Calibration slope in pixel per micrometre.
+
+    Returns
+    -------
+    dict or None
+        None if no body could be found. Otherwise ``features`` (as
+        `bodyWingFeatures`), ``bodyContour``, ``body`` (ellipse: ``center``,
+        ``angle``, ``vertices`` = major axis ends, minor axis ends), ``wingMask`` and
+        ``fwlLine`` ((tip, vertex) in pixels or None).
+    """
     threshold = _bodyThreshold(particleBoxCropped)
     if threshold is None:
         # no histogram peak: no body/wing separation possible (the original reused the
         # thresholded image of the previous particle or crashed with a NameError)
-        return _nanFeatures()
+        return None
     # pixels at or below the threshold are the dark body
     _, thresholded = cv2.threshold(
         particleBoxCropped, float(threshold), 255, cv2.THRESH_BINARY_INV
@@ -111,16 +131,14 @@ def _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope):
     if not contours:
         # LEGACY: the original appended nothing in this case, which makes the output
         # lists shorter than the number of particles.
-        return _nanFeatures()
+        return None
     # the largest contour is assumed to be the body
     bodyContour = max(contours, key=cv2.contourArea)
     if len(bodyContour) < 5:  # fitEllipse needs at least 5 points
-        return _nanFeatures()
-
+        return None
     body = _fitBodyEllipse(bodyContour, slope)
     if body is None:
-        return _nanFeatures()
-
+        return None
     # wings = particle mask minus filled body contour
     bodyMask = np.zeros_like(particleBoxCropped)
     cv2.drawContours(bodyMask, [bodyContour], -1, 255, thickness=cv2.FILLED)
@@ -128,27 +146,38 @@ def _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope):
     wingContours, _ = cv2.findContours(
         wingMask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )
-
     geometry = _WingGeometry(
         body["center"], body["angleRad"], body["vertices"], wingMask
     )
+    fwlLine = None
     if len(wingContours) > 0:
-        FWL, FWL_angle = _forewing(wingContours, geometry, slope)
+        FWL, FWL_angle, fwlLine = _forewingLine(wingContours, geometry, slope)
     else:
         FWL = FWL_angle = np.nan
     # LEGACY: np.sum(generator) is deprecated; it evaluates to the builtin sum, so 0 for an
     # empty list of wing contours.
     areaWings = (sum(cv2.contourArea(c) for c in wingContours) / slope**2) * 1e-6  # mm2
-
-    return {
+    features = {
         "angle_body": body["angle"],
         "FWL": FWL,
         "FWL_angle": FWL_angle,
         "area_wings": areaWings,
         "body_length": body["length"],
         "body_width": body["width"],
-        "body_area": (cv2.contourArea(bodyContour) / slope**2) * 1e-6,  # mm2
+        "body_area": (cv2.contourArea(bodyContour) / slope**2) * 1e-6,
     }
+    return {
+        "features": features,
+        "bodyContour": bodyContour,
+        "body": body,
+        "wingMask": wingMask,
+        "fwlLine": fwlLine,
+    }
+
+
+def _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope):
+    geometry = bodyWingGeometry(particleBoxCropped, particleBoxMask, slope)
+    return _nanFeatures() if geometry is None else geometry["features"]
 
 
 def _bodyThreshold(image):
@@ -227,7 +256,7 @@ def _fitBodyEllipse(bodyContour, slope):
     }
 
 
-def _forewing(wingContours, geometry, slope):
+def _forewingLine(wingContours, geometry, slope):
     """
     Forewing length and its angle from the wing contours.
 
@@ -242,8 +271,9 @@ def _forewing(wingContours, geometry, slope):
 
     Returns
     -------
-    tuple of float
-        FWL in mm and FWL_angle in degrees, NaN if no line lies in the wing mask.
+    tuple
+        FWL in mm, FWL_angle in degrees and the line (tip, vertex) in pixels; NaN, NaN,
+        None if no line lies in the wing mask.
     """
     vertices = geometry.vertices
     lines = []  # (length in px, (tip, vertex))
@@ -268,11 +298,11 @@ def _forewing(wingContours, geometry, slope):
         if _isLineInMask(tipVertex[0], tipVertex[1], geometry.wingMask)
     ]
     if not validLines:
-        return np.nan, np.nan
+        return np.nan, np.nan, None
     length, (tip, vertex) = max(validLines, key=lambda x: x[0])
     FWL = (length / slope) * 0.001  # mm
     FWL_angle = np.rad2deg(np.arctan2(tip[1] - vertex[1], tip[0] - vertex[0]))
-    return FWL, FWL_angle
+    return FWL, FWL_angle, (tip, vertex)
 
 
 def _farthestPair(hullPoints):

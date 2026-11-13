@@ -178,7 +178,7 @@ def test_bugs_are_not_hidden(monkeypatch):
     def broken(*args, **kwargs):
         raise NameError("boom")
 
-    monkeypatch.setattr(bodywing, "_forewing", broken)
+    monkeypatch.setattr(bodywing, "_forewingLine", broken)
     cropped, mask, cnt = _insect_with_contour()
     with pytest.raises(NameError):
         bodyWingFeatures(cropped, mask, cnt, SLOPE)

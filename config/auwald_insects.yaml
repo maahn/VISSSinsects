@@ -109,6 +109,12 @@ insects:
         # hourly samples (11-14 June) are at most this long [h]; weekly samples at least minWeeklyH
         maxHourlyH: 2
         minWeeklyH: 100
+      # method figure: example insect (sharp, matched, 26 frames per camera, body/wing split works on it;
+      # on many small insects the grey-level split does not separate body and wings well)
+      method:
+        insectId: 20240616-095000-001
+        nTrackFrames: 8
+        nPairs: 4
       # blur limits tested for the counts (0 = none); sharp = minBlur of level 3
       blurLimits: [0, 10, 30, 100]
       blurCrops:

@@ -1,0 +1,319 @@
+"""
+Method figure: detection, body/wing split, tracking and matching of one insect.
+
+All panels are drawn from the stored data of one example insect
+(``config.insects.analysis.figures.method.insectId``): the image crops and masks of
+the imagesL1detect archives, the level2track and level2match files and the level 3
+record. The geometry of panel b is recomputed with `visssinsects.bodywing`, which is
+the same computation as in the processing.
+"""
+
+import cv2
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import xarray as xr
+from matplotlib.gridspec import GridSpec
+from VISSSlib import tools
+
+import common
+from visssinsects import bodywing, config as cfgModule, paths, quicklooks
+
+FRAME = (1280, 1024)  # image size [px]
+INTERVAL = pd.Timedelta("10min")
+
+
+def trackDetections(config, role, trackGlobal, interval):
+    """Detections of one track (all files of the day) with their archive and file."""
+    day = interval.strftime("%Y%m%d")
+    tab = paths.listIntervalFiles(
+        config, "level2track", config[role], day, byInterval=True
+    )
+    rows = []
+    for fname in tab["fname"]:
+        with xr.open_dataset(fname) as ds:
+            names = dict(zip(ds["track"].values.tolist(), ds["track_global"].values))
+            ids = [i for i, g in names.items() if g == trackGlobal]
+            if not ids:
+                continue
+            det = ds.isel(pid=np.isin(ds["track_id"].values, ids))
+            rows.append(
+                pd.DataFrame(
+                    {
+                        "pid": det["pid"].values,
+                        "capture_id": det["capture_id"].values,
+                        "time": det["capture_time"].values,
+                        "x": det["position_centroid"].values[:, 0],
+                        "y": det["position_centroid"].values[:, 1],
+                        "blur": det["blur"].values,
+                        "FWL": det["FWL"].values,
+                        "Dmax": det["Dmax"].values,
+                        "local_track": det["track_id"].values,
+                        "archive": quicklooks._imageArchive(fname, config),
+                        "file": fname,
+                    }
+                )
+            )
+    return pd.concat(rows, ignore_index=True).sort_values("time")
+
+
+def readCrop(archive, pid, archives):
+    """Image and mask of one detection."""
+    if archive not in archives:
+        archives[archive] = tools.imageZipFile(archive, mode="r")
+    im = archives[archive].extractnpy("%07i" % pid)
+    return im[..., 0], im[..., 1]
+
+
+def outline(mask):
+    """Outer contour of a mask as (n, 2) array."""
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    cnt = max(cnts, key=cv2.contourArea)
+    return cnt, np.vstack([cnt[:, 0, :], cnt[:1, 0, :]])
+
+
+def pad(img, shape, value=None):
+    """Centre an image on a canvas of the given shape (cropped if larger)."""
+    if value is None:
+        # background of the crop: median of its border pixels
+        border = np.concatenate([img[0], img[-1], img[:, 0], img[:, -1]])
+        value = np.median(border)
+    out = np.full(shape, value, dtype=img.dtype)
+    h, w = min(img.shape[0], shape[0]), min(img.shape[1], shape[1])
+    y0, x0 = (shape[0] - h) // 2, (shape[1] - w) // 2
+    iy, ix = (img.shape[0] - h) // 2, (img.shape[1] - w) // 2
+    out[y0 : y0 + h, x0 : x0 + w] = img[iy : iy + h, ix : ix + w]
+    return out
+
+
+def scaleBar(ax, img, mmPerPx, mm=1.0):
+    """1 mm scale bar above the upper right corner of an image axis."""
+    px = mm / mmPerPx
+    w = img.shape[1]
+    ax.plot([w - 1 - px, w - 1], [-3, -3], color="k", lw=2, clip_on=False)
+    ax.text(w - 1 - px / 2, -5, f"{mm:g} mm", ha="center", va="bottom", fontsize=6)
+
+
+def main():
+    args = common.parseArgs(__doc__)
+    config = cfgModule.readSettings(args.config)
+    common.setStyle()
+    settings = config.insects.analysis.figures.method
+    mmPerPx = 1e-3 / config.calibration.slope
+    insectId = str(settings.insectId)
+    day = insectId[:8]
+    with xr.open_dataset(paths.levelFile(config, "level3insects", "both", day)) as ds:
+        insect = ds.drop_dims("interval").sel(insect_id=insectId).load()
+    interval = pd.Timestamp(insect["interval_start"].values)
+    det = {
+        role: trackDetections(
+            config, role, str(insect[f"{role}_track"].values), interval
+        )
+        for role in ("leader", "follower")
+    }
+    archives = {}
+
+    # matched pairs of detections (level2match of the interval)
+    match = paths.listIntervalFiles(
+        config, "level2match", "both", day, byInterval=True
+    ).set_index("interval")["fname"]
+    with xr.open_dataset(match[interval]) as ds:
+        pairs = pd.DataFrame(
+            {
+                "leader_pid": ds["pair_leader_pid"].values,
+                "follower_pid": ds["pair_follower_pid"].values,
+                "score": ds["pair_score"].values,
+            }
+        )
+    pairs = pairs[
+        pairs["leader_pid"].isin(det["leader"]["pid"])
+        & pairs["follower_pid"].isin(det["follower"]["pid"])
+    ]
+
+    fig = plt.figure(figsize=(common.WIDTH, 5.0))
+    gs = GridSpec(3, 1, figure=fig, height_ratios=[1.6, 0.55, 0.55], hspace=0.3)
+    top = gs[0].subgridspec(1, 3, width_ratios=[1, 1, 1.3], wspace=0.5)
+
+    # (a) detection on the sharpest leader frame
+    lead = det["leader"]
+    best = lead.loc[lead["blur"].idxmax()]
+    img, mask = readCrop(best["archive"], best["pid"], archives)
+    cnt, line = outline(mask)
+    ax = fig.add_subplot(top[0])
+    ax.imshow(img, cmap="gray", vmin=0, vmax=255)
+    ax.plot(line[:, 0], line[:, 1], color=common.ORANGE, lw=1, label="mask outline")
+    (cx, cy), r = cv2.minEnclosingCircle(cnt)
+    ax.add_patch(
+        plt.Circle(
+            (cx, cy),
+            r,
+            fill=False,
+            ls="--",
+            color=common.PURPLE,
+            lw=1,
+            label=f"$D_\\mathrm{{max}}$ = {2 * r * mmPerPx:.1f} mm",
+        )
+    )
+    (ex, ey), (ew, eh), ea = cv2.fitEllipseDirect(cnt)
+    t = np.linspace(0, 2 * np.pi, 100)
+    ca, sa = np.cos(np.deg2rad(ea)), np.sin(np.deg2rad(ea))
+    ax.plot(
+        ex + ew / 2 * np.cos(t) * ca - eh / 2 * np.sin(t) * sa,
+        ey + ew / 2 * np.cos(t) * sa + eh / 2 * np.sin(t) * ca,
+        color=common.SKY,
+        lw=1,
+        label="fitted ellipse",
+    )
+    ax.set_xlim(min(-0.5, cx - r - 1), max(img.shape[1] - 0.5, cx + r + 1))
+    ax.set_ylim(max(img.shape[0] - 0.5, cy + r + 1), min(-0.5, cy - r - 1))
+    scaleBar(ax, img, mmPerPx)
+    ax.axis("off")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, 0.0), fontsize=6, ncol=1)
+    common.panelLabel(ax, "a")
+
+    # (b) body/wing split on the frame with the longest valid FWL
+    # same (sharpest) frame as panel a
+    frameB = best
+    imgB, maskB = readCrop(frameB["archive"], frameB["pid"], archives)
+    crop = imgB.copy()
+    crop[maskB == 0] = 255
+    geo = bodywing.bodyWingGeometry(crop, maskB, config.calibration.slope)
+    ax = fig.add_subplot(top[1])
+    ax.imshow(imgB, cmap="gray", vmin=0, vmax=255)
+    if geo is not None:
+        wing = np.ma.masked_equal(geo["wingMask"], 0)
+        wingCmap = mpl.colors.ListedColormap([common.ORANGE])
+        ax.imshow(wing, cmap=wingCmap, alpha=0.35)
+        bc = geo["bodyContour"][:, 0, :]
+        bc = np.vstack([bc, bc[:1]])
+        ax.plot(bc[:, 0], bc[:, 1], color=common.PURPLE, lw=1, label="body")
+        v = geo["body"]["vertices"]
+        ax.plot(
+            [v[0][0], v[1][0]],
+            [v[0][1], v[1][1]],
+            color=common.BLUE,
+            lw=1.5,
+            label=f"body length {geo['features']['body_length']:.1f} mm",
+        )
+        if geo["fwlLine"] is not None:
+            tip, vertex = geo["fwlLine"]
+            ax.plot(
+                [tip[0], vertex[0]],
+                [tip[1], vertex[1]],
+                color=common.VERMILLION,
+                lw=1.5,
+                label=f"forewing length {geo['features']['FWL']:.1f} mm",
+            )
+        ax.plot([], [], color=common.ORANGE, lw=4, alpha=0.35, label="wings")
+    ax.set_xlim(-0.5, imgB.shape[1] - 0.5)
+    ax.set_ylim(imgB.shape[0] - 0.5, -0.5)
+    scaleBar(ax, imgB, mmPerPx)
+    ax.axis("off")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, 0.0), fontsize=6, ncol=1)
+    common.panelLabel(ax, "b")
+
+    # (c, right) flight path in both cameras
+    ax = fig.add_subplot(top[2])
+    t0 = min(d["time"].min() for d in det.values())
+    for role, marker, cmap in (("leader", "o", "viridis"), ("follower", "s", "magma")):
+        d = det[role]
+        ms = (d["time"] - t0).dt.total_seconds() * 1e3
+        ax.plot(d["x"], d["y"], color=common.GREY, lw=0.6, zorder=1)
+        sc = ax.scatter(
+            d["x"], d["y"], c=ms, cmap="viridis", marker=marker, s=10, zorder=2
+        )
+    ax.set_xlim(0, FRAME[0])
+    ax.set_ylim(FRAME[1], 0)
+    ax.set_aspect("equal")
+    ax.set_xlabel("x (px)")
+    ax.set_ylabel("y (px)")
+    ax.plot([], [], "o", color=common.GREY, ms=3, label="leader camera")
+    ax.plot([], [], "s", color=common.GREY, ms=3, label="follower camera")
+    ax.legend(loc="upper left", fontsize=6)
+    ax.set_xticks([0, 400, 800, 1200])
+    cb = fig.colorbar(sc, ax=ax, fraction=0.05, pad=0.04)
+    cb.set_label("time (ms)")
+    common.panelLabel(ax, "c")
+
+    # (d) track: leader crops along the track
+    nShow = int(settings.nTrackFrames)
+    idx = np.linspace(0, len(lead) - 1, nShow).round().astype(int)
+    crops = [
+        readCrop(r["archive"], r["pid"], archives)[0]
+        for _, r in lead.iloc[idx].iterrows()
+    ]
+    size = (max(c.shape[0] for c in crops), max(c.shape[1] for c in crops))
+    row = gs[1].subgridspec(1, nShow, wspace=0.05)
+    for k, (cimg, (_, r)) in enumerate(zip(crops, lead.iloc[idx].iterrows())):
+        ax = fig.add_subplot(row[k])
+        ax.imshow(pad(cimg, size), cmap="gray", vmin=0, vmax=255)
+        ms = (r["time"] - lead["time"].iloc[0]).total_seconds() * 1e3
+        ax.set_title(f"{ms:.0f} ms", fontsize=6, pad=2)
+        ax.axis("off")
+        if k == 0:
+            common.panelLabel(ax, "d", x=-0.15, y=1.15)
+
+    # (e) matching: matched leader/follower pairs
+    nPairs = int(settings.nPairs)
+    pairs = pairs.merge(
+        lead[["pid", "time", "archive"]].rename(
+            columns={"pid": "leader_pid", "archive": "leader_archive"}
+        ),
+        on="leader_pid",
+    ).merge(
+        det["follower"][["pid", "archive"]].rename(
+            columns={"pid": "follower_pid", "archive": "follower_archive"}
+        ),
+        on="follower_pid",
+    )
+    pairs = pairs.sort_values("time")
+    pidx = np.linspace(0, len(pairs) - 1, nPairs).round().astype(int)
+    shown = pairs.iloc[pidx]
+    imgsL = [
+        readCrop(r["leader_archive"], r["leader_pid"], archives)[0]
+        for _, r in shown.iterrows()
+    ]
+    imgsF = [
+        readCrop(r["follower_archive"], r["follower_pid"], archives)[0]
+        for _, r in shown.iterrows()
+    ]
+    size = (
+        max(c.shape[0] for c in imgsL + imgsF),
+        max(c.shape[1] for c in imgsL + imgsF),
+    )
+    row = gs[2].subgridspec(1, nPairs * 2, wspace=0.05)
+    for k, (il, iff, (_, r)) in enumerate(zip(imgsL, imgsF, shown.iterrows())):
+        ms = (r["time"] - lead["time"].iloc[0]).total_seconds() * 1e3
+        for j, (cimg, name) in enumerate(((il, "L"), (iff, "F"))):
+            ax = fig.add_subplot(row[2 * k + j])
+            ax.imshow(pad(cimg, size), cmap="gray", vmin=0, vmax=255)
+            ax.set_title(f"{name} {ms:.0f} ms", fontsize=6, pad=2)
+            ax.axis("off")
+            if k == 0 and j == 0:
+                common.panelLabel(ax, "e", x=-0.15, y=1.15)
+
+    common.saveFigure(fig, "method")
+    duration = (insect["end_time"] - insect["start_time"]).values / np.timedelta64(
+        1, "ms"
+    )
+    common.writeMacros(
+        "method",
+        {
+            "methodInsectTime": pd.Timestamp(insect["start_time"].values).strftime(
+                "%-d %B %Y, %H:%M"
+            ),
+            "methodNFramesLeader": common.fmt(int(insect["n_frames_leader"])),
+            "methodNFramesFollower": common.fmt(int(insect["n_frames_follower"])),
+            "methodNPairs": common.fmt(int(insect["n_matched_pairs"])),
+            "methodDurationMs": common.fmt(duration),
+            "methodDmax": common.fmt(float(insect["Dmax_max"]), 1),
+            "methodFWL": common.fmt(float(insect["FWL"]), 1),
+            "methodBodyLength": common.fmt(float(insect["body_length"]), 1),
+            "methodBiomass": common.fmt(float(insect["biomass_mg"]), 2),
+        },
+    )
+
+
+if __name__ == "__main__":
+    main()
