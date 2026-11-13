@@ -273,7 +273,7 @@ def periodTotals(counts, intervals, starts, ends):
     return pd.DataFrame(rows)
 
 
-def dailyTable(counts, intervals, minCoverage=None, config=None):
+def dailyTable(counts, intervals, minCoverage=None, config=None, when="all"):
     """
     Daily (UTC) insect rates and weather.
 
@@ -286,6 +286,11 @@ def dailyTable(counts, intervals, minCoverage=None, config=None):
     minCoverage : float, optional
         Days with a smaller observed fraction get NaN rates; default
         ``config.insects.analysis.minDailyCoverage``.
+    when : str, optional
+        ``all``, ``day`` or ``night``: the selection used for ``counts``. With
+        ``day`` or ``night`` the ``coverage`` is the usable fraction of the day's
+        daylight (night) intervals instead of the 144 intervals of the day, so that
+        ``minCoverage`` means the same for every selection.
 
     Returns
     -------
@@ -299,7 +304,16 @@ def dailyTable(counts, intervals, minCoverage=None, config=None):
     day = counts.index.normalize()
     perDay = counts.groupby(day).sum()
     nUsable = counts.groupby(day).size()
-    coverage = nUsable / (pd.Timedelta("1D") / INTERVAL)
+    total = pd.Timedelta("1D") / INTERVAL
+    if when == "all":
+        coverage = nUsable / total
+    elif when in ("day", "night"):
+        light = intervals["daylight"].astype(bool)
+        inSelection = light if when == "day" else ~light
+        nSelection = inSelection.groupby(intervals.index.normalize()).sum()
+        coverage = nUsable / nSelection.reindex(nUsable.index)
+    else:
+        raise ValueError(f"unknown when {when}")
     out = pd.DataFrame({"coverage": coverage})
     for col in counts.columns:
         rate = perDay[col] / (nUsable * INTERVAL / pd.Timedelta("1h"))

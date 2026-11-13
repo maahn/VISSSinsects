@@ -191,3 +191,20 @@ def test_dailyCoverage_and_gapStatistics():
     assert gaps.loc["gauge_rain", "gap_fraction"] == 1.0
     assert np.isclose(gaps.loc["gauge_dry", "gap_fraction"], 18 / (288 - 18))
     assert np.isclose(gaps["gap_share"].sum(), 1.0)
+
+
+def test_dailyTable_when_coverage():
+    iv = _intervals(periods=144)
+    iv["daylight"] = (iv.index.hour >= 6) & (iv.index.hour < 18)  # 72 intervals
+    iv["temperature_degC"] = 10.0
+    iv["wind_speed_ms"] = 1.0
+    iv["relative_humidity_percent"] = 50.0
+    iv.loc[iv.index.hour >= 12, "usable"] = False  # day: 36 of 72 usable
+    ins = _insects(["2024-07-01 07:00"])
+    counts = analysis.intervalCounts(ins, iv, when="day")
+    daily = analysis.dailyTable(counts, iv, minCoverage=0.4, when="day")
+    assert np.isclose(daily["coverage"].iloc[0], 0.5)
+    assert np.isfinite(daily["n_per_h"].iloc[0])
+    daily = analysis.dailyTable(counts, iv, minCoverage=0.4)
+    assert np.isclose(daily["coverage"].iloc[0], 36 / 144)
+    assert np.isnan(daily["n_per_h"].iloc[0])
