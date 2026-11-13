@@ -32,6 +32,13 @@ insects:
   period: [20240611, 20241009]
   # seed of the OpenCV random generator (KNN background subtraction samples randomly)
   randomSeed: 0
+  # Level 1 detection (visssinsects.detection)
+  detection:
+    # final erosion of the merged contours [width, height] px (ellipse). The original code used 8x12, which cut
+    # off legs and wings, lost many thin sharp insects completely and shrank the bounding boxes so that the crops
+    # cut through the insects (20 Aug 21:40: median Dmax 53/80/91 px for 8x12/3x3/none, crops with dark edges
+    # 21/3/0 %). 3x3 is what the paper describes; without erosion the blur halo of the mask grows a little.
+    erodeKernel: [3, 3]
   # Level 0 screening reads the standard snow-processing level1detect files
   level0:
     standardLevel1detect: /projekt1/ag_maahn/data_obs_nobackup/auwald/visss_1.2/level1detect
