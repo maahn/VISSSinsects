@@ -9,7 +9,8 @@ camera it gives
 - ``status``: ``observed`` (insect detection ran), ``heavy_rain`` (skipped by the
   level 0 screening), ``no_video`` (frame metadata but no video, a data gap), ``failed``
   (detection failed) or ``missing`` (no data at all),
-- ``n_detections`` and ``n_round`` of the insect detection (observed intervals),
+- ``n_detections``, ``n_round`` and ``n_drops`` (isolated round detections, see
+  `isolatedRound`) of the insect detection (observed intervals),
 - ``l0_n_particles`` and ``l0_fraction_round`` of the standard VISSSlib detection used by
   the level 0 screening (also for heavy-rain intervals).
 
@@ -90,13 +91,73 @@ def level0Statistics(config, day):
     )
 
 
+def isolatedRound(dat, config):
+    """
+    Round detections without any other detection nearby in the neighbouring frames.
+
+    A raindrop crosses the image within one frame, a round insect (or a defocused
+    insect that looks round) stays for several frames. A round detection is isolated
+    if no detection lies within ``config.insects.rain.isolationDistancePx`` of its
+    centre in the ``config.insects.rain.isolationFrames`` frames before and after.
+
+    Parameters
+    ----------
+    dat : xarray.Dataset
+        Detections with ``aspectRatio``, ``perimeter``, ``area``, ``capture_id``,
+        ``position_upperLeft`` and ``Droi``.
+    config : addict.Dict
+        Settings.
+
+    Returns
+    -------
+    numpy.ndarray
+        Boolean per detection: round and isolated.
+    """
+    settings = config.insects.rain
+    rnd = np.asarray(isRound(dat, config)).astype(bool)
+    frames = dat["capture_id"].values.astype(np.int64)
+    centre = dat["position_upperLeft"].values.astype(float) + dat["Droi"].values / 2
+    byFrame = pd.Series(np.arange(len(frames))).groupby(frames).apply(np.asarray)
+    out = rnd.copy()
+    for i in np.flatnonzero(rnd):
+        for gap in range(1, settings.isolationFrames + 1):
+            others = [
+                byFrame[f] for f in (frames[i] - gap, frames[i] + gap) if f in byFrame
+            ]
+            if len(others) == 0:
+                continue
+            dist = np.hypot(*(centre[np.concatenate(others)] - centre[i]).T)
+            if (dist <= settings.isolationDistancePx).any():
+                out[i] = False
+                break
+    return out
+
+
 def detectionCounts(fname, config):
-    """Number of insect detections and of round ones (raindrops) in a level1detect file."""
+    """
+    Detections in a level1detect file.
+
+    Returns
+    -------
+    tuple of int
+        Number of detections, of round ones, and of isolated round ones (raindrops,
+        see `isolatedRound`).
+    """
     with xr.open_dataset(fname) as ds:
         if ds.sizes.get("pid", 0) == 0:
-            return 0, 0
-        dat = ds[["aspectRatio", "perimeter", "area"]].load()
-    return dat.sizes["pid"], int(np.asarray(isRound(dat, config)).sum())
+            return 0, 0, 0
+        dat = ds[
+            [
+                "aspectRatio",
+                "perimeter",
+                "area",
+                "capture_id",
+                "position_upperLeft",
+                "Droi",
+            ]
+        ].load()
+    nRound = int(np.asarray(isRound(dat, config)).sum())
+    return dat.sizes["pid"], nRound, int(isolatedRound(dat, config).sum())
 
 
 def intervalRain(config, day):
@@ -127,6 +188,7 @@ def intervalRain(config, day):
         )
         nDet = pd.Series(0, index=intervals)
         nRound = pd.Series(0, index=intervals)
+        nDrops = pd.Series(0, index=intervals)
         status = pd.Series("missing", index=intervals, dtype=object)
         videos = _rawIntervals(config, camera, day, "level0")
         txts = _rawIntervals(config, camera, day, "level0txt")
@@ -139,9 +201,10 @@ def intervalRain(config, day):
             elif (group["status"] == "broken").any():
                 status[interval] = "failed"
             for fname in group.loc[group["status"] == "ok", "fname"]:
-                n, r = detectionCounts(fname, config)
+                n, r, drops = detectionCounts(fname, config)
                 nDet[interval] += n
                 nRound[interval] += r
+                nDrops[interval] += drops
         if len(l0):
             sub = l0.xs(role, level="role").reindex(intervals)
         else:
@@ -155,6 +218,7 @@ def intervalRain(config, day):
         out[f"{role}_status"] = status.values
         out[f"{role}_n_detections"] = nDet.values
         out[f"{role}_n_round"] = nRound.values
+        out[f"{role}_n_drops"] = nDrops.values
         out[f"{role}_l0_n_particles"] = sub["l0_n_particles"].astype(float).values
         out[f"{role}_l0_fraction_round"] = sub["l0_fraction_round"].astype(float).values
     return out

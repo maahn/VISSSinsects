@@ -52,6 +52,14 @@ insects:
     malaise: data/ancillary/data_biomass_17102024.csv
     weather: data/ancillary/180927-upls-31_KranWetter_1731592367_TD.xlsx
     solarTimes: data/ancillary/2024SolarTimesLeipzig.csv
+  # Rain per 10-min interval (visssinsects.rain). Round detections are not only raindrops: round or defocused
+  # insects that look round make up 3-6 % of the detections on dry days, so dry intervals with many insects have
+  # many round detections (90 % quantile 49 per interval). A raindrop crosses the image within one frame, a round
+  # insect stays: drops = round detections without any detection within isolationDistancePx in the isolationFrames
+  # frames before and after (60 px: the 95 % quantile of the insect displacement per frame is 50-65 px).
+  rain:
+    isolationFrames: 2
+    isolationDistancePx: 60
   # Level 2: tracking within one camera and 10-min file (visssinsects.tracking)
   # round detections are raindrops (in consecutive frames they appear as identical blobs at different
   # positions) and are removed before tracking. Insect detection on rain intervals (20240724-1550,
