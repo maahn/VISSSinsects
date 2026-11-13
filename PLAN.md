@@ -287,7 +287,8 @@ subtraction and filters changed since 2024). Differences must be small or explai
   Season (job 113596): rain 800 intervals (133 h), no rain 14,279, unknown 1,913. **The video gaps are not random:**
   63 % of the intervals with gauge rain have no leader video, but only 8 % of the dry ones; 234 of the 267 mm of
   gauge rain fell in no_video intervals (616 intervals no_video in both cameras). The level0txt metadata exist there.
-  So "no_video" mostly means rain (videos apparently not kept during rain; cause unknown, ask Max). Consequences:
+  So "no_video" mostly means rain. Cause (Max): the data were transferred over a poor cellular connection and rain
+  videos are large (many particles), so they were often not transferred. Consequences:
   counts normalised by observed time are fine, but rain composites and the rain share of the season must use the
   gauge (or level0txt) for these intervals, and the data-gap statement in the paper must say so.
 - **Day ownership.** A video started at 23:59:59 lies in the previous day's directory but belongs to the 00:00
