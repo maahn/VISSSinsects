@@ -45,7 +45,21 @@ from .bodywing import FEATURE_NAMES, bodyWingFeatures
 
 # structuring elements of the contour step
 _KERNEL_OPEN = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2, 2))
-_KERNEL_ERODE = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (8, 12))
+_KERNEL_ERODE_DEFAULT = (8, 12)
+
+
+def _erodeKernel(config):
+    """Final erosion kernel (``insects.detection.erodeKernel`` [width, height], None: no erosion)."""
+    size = (
+        config.get("insects", {})
+        .get("detection", {})
+        .get("erodeKernel", _KERNEL_ERODE_DEFAULT)
+    )
+    if size is None or min(size) <= 1:
+        return None
+    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, tuple(int(v) for v in size))
+
+
 # contours closer than this (pixel) are joined (wings and body)
 _MERGE_DISTANCE = 10
 
@@ -129,7 +143,10 @@ class InsectParticles(detectedParticles):
 
         result = np.zeros_like(threshed)
         cv2.drawContours(result, cnts, -1, 255, thickness=cv2.FILLED)
-        threshed = cv2.morphologyEx(result, cv2.MORPH_ERODE, _KERNEL_ERODE)
+        kernel = _erodeKernel(self.config)
+        if kernel is not None:
+            result = cv2.morphologyEx(result, cv2.MORPH_ERODE, kernel)
+        threshed = result
         cnts, _ = cv2.findContours(threshed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         return [cnt for cnt in cnts if cnt.shape[0] > 2]
 
