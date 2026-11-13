@@ -1,0 +1,104 @@
+"""
+Numbers of the processing chain for the methods section (no figure).
+
+Interval status, detections, raindrops, insects per level and the rain flag, plus the
+processing parameters quoted in the text, all from the level 3 files and the settings.
+"""
+
+import numpy as np
+
+import common as c
+
+
+def main():
+    args = c.parseArgs(__doc__)
+    config, insects, intervals = c.loadData(args)
+    ins = config.insects
+    m = {}
+
+    # parameters quoted in the methods
+    det = config.level1detect
+    m["procMinDmaxPx"] = c.fmt(det.minDmax)
+    m["procMinDmaxMm"] = c.fmt(det.minDmax * 1e-3 / config.calibration.slope, 2)
+    m["procPixelUm"] = c.fmt(1 / config.calibration.slope, 2)
+    m["procBackgroundThreshold"] = c.fmt(det.backSubKW.dist2Threshold)
+    m["procMinContrast"] = c.fmt(det.minContrast)
+    m["procErodeKernel"] = "{}$\\times${}".format(*ins.detection.erodeKernel)
+    m["procLzeroMinParticles"] = c.fmt(ins.level0.rainMinParticles)
+    m["procLzeroMinRound"] = c.fmt(ins.level0.rainMinFractionRound, 2)
+    m["procRoundAspect"] = c.fmt(ins.roundFilter.minAspectRatio, 2)
+    m["procRoundComplexity"] = c.fmt(ins.roundFilter.maxComplexity, 2)
+    tr = ins.tracking
+    m["procMaxFrameGap"] = c.fmt(tr.maxFrameGap)
+    m["procMaxFrameGapS"] = c.fmt(tr.maxFrameGap / 140, 1)
+    m["procMaxJumpPx"] = c.fmt(tr.maxJumpPx)
+    m["procMaxDriftPx"] = c.fmt(tr.maxDriftPx)
+    m["procMergeDistancePx"] = c.fmt(tr.mergeDistancePx)
+    m["procMinFrames"] = c.fmt(ins.level3.minFramesLevel3)
+    m["procMinBlur"] = c.fmt(ins.level3.minBlur)
+    m["procMaxFWL"] = c.fmt(ins.level3.maxFWL)
+    m["procDropFrames"] = c.fmt(ins.rain.isolationFrames)
+    m["procDropDistancePx"] = c.fmt(ins.rain.isolationDistancePx)
+    m["procRainMinDrops"] = c.fmt(ins.rain.minDrops)
+    m["procRainMinDropPercent"] = c.fmt(100 * ins.rain.minDropFraction)
+
+    # interval status per camera
+    n = len(intervals)
+    m["procNIntervals"] = c.fmt(n)
+    for role, key in (("leader", "Leader"), ("follower", "Follower")):
+        status = intervals[f"{role}_status"].value_counts()
+        for s, sk in (
+            ("observed", "Observed"),
+            ("heavy_rain", "HeavyRain"),
+            ("no_video", "NoVideo"),
+            ("missing", "Missing"),
+        ):
+            m[f"proc{key}{sk}"] = c.fmt(status.get(s, 0))
+            m[f"proc{key}{sk}Percent"] = c.fmt(100 * status.get(s, 0) / n)
+    usable = intervals["usable"].astype(bool)
+    m["procUsable"] = c.fmt(usable.sum())
+    m["procUsablePercent"] = c.fmt(100 * usable.mean())
+    m["procUsableH"] = c.fmt(usable.sum() / 6)
+
+    # detections and raindrops
+    nDet = sum(intervals[f"{r}_n_detections"].sum() for r in ("leader", "follower"))
+    nRound = sum(intervals[f"{r}_n_round"].sum() for r in ("leader", "follower"))
+    nDrops = sum(intervals[f"{r}_n_drops"].sum() for r in ("leader", "follower"))
+    m["procNDetections"] = c.fmt(nDet)
+    m["procRoundPercent"] = c.fmt(100 * nRound / nDet, 1)
+    m["procNDrops"] = c.fmt(nDrops)
+
+    # rain flag
+    rain = intervals["rain"]
+    m["procRainIntervals"] = c.fmt((rain == 1).sum())
+    m["procRainHours"] = c.fmt((rain == 1).sum() / 6)
+    m["procDryIntervals"] = c.fmt((rain == 0).sum())
+    m["procRainUnknown"] = c.fmt(rain.isna().sum())
+
+    # insects per level
+    level3 = insects["enough_frames"].astype(bool)
+    sharp = level3 & insects["sharp"].astype(bool)
+    m["procNInsects"] = c.fmt(len(insects))
+    m["procNLevelThree"] = c.fmt(level3.sum())
+    m["procLevelThreePercent"] = c.fmt(100 * level3.mean())
+    m["procNSharp"] = c.fmt(sharp.sum())
+    m["procSharpPercent"] = c.fmt(100 * sharp.sum() / level3.sum())
+    matched = insects["matched"].astype(bool)
+    m["procNMatched"] = c.fmt(matched.sum())
+    m["procMatchedPercent"] = c.fmt(100 * matched.mean(), 1)
+    m["procMatchedLevelThreePercent"] = c.fmt(100 * matched[level3].mean(), 1)
+    m["procMatchedSharpPercent"] = c.fmt(100 * matched[sharp].mean(), 1)
+    m["procMedianFramesLevelThree"] = c.fmt(insects.loc[level3, "n_frames"].median())
+    s = insects[sharp]
+    m["procMedianDmaxSharp"] = c.fmt(s["Dmax_max"].median(), 1)
+    m["procMedianFWLSharp"] = c.fmt(s["FWL"].median(), 1)
+    m["procMedianBodySharp"] = c.fmt(s["body_length"].median(), 1)
+    m["procMedianBiomassSharp"] = c.fmt(s["biomass_mg"].median(), 2)
+    m["procFWLValidPercent"] = c.fmt(100 * np.isfinite(s["FWL"]).mean())
+
+    c.writeMacros("processing", m)
+    print(m)
+
+
+if __name__ == "__main__":
+    main()
