@@ -45,7 +45,8 @@ def rainSkipTable(config, day):
         ``(interval, camera role)`` of the files flagged by `level0.isHeavyRain`.
         Intervals without standard level1detect file are not in the set (processed).
     """
-    files = level0.listFiles(config, period=(day, day))
+    previous = (pd.Timestamp(day) - pd.Timedelta(days=1)).strftime("%Y%m%d")
+    files = level0.listFiles(config, period=(previous, day))
     if len(files) == 0:
         return set()
     stats = pd.DataFrame(
@@ -79,15 +80,27 @@ def _load(configFile, outdir):
 
 
 def runDetect(config, configFile, outdir, case, jobs, force=False):
-    """Detect insects in all level 0 videos of a day, skipping heavy rain."""
+    """
+    Detect insects in all level 0 videos of a day, skipping heavy rain.
+
+    The videos of a day are those whose 10-min interval (`paths.intervalOf`) is on
+    that day; a video started just before midnight lies in the previous day's
+    directory. So every file belongs to exactly one day in all steps, and days can be
+    processed in parallel.
+    """
     jobList = []
     skipped = 0
     rain = rainSkipTable(config, case)
+    previous = (pd.Timestamp(case) - pd.Timedelta(days=1)).strftime("%Y%m%d")
     for role, camera in _cameras(config).items():
-        ff = VISSSlib.files.FindFiles(case, camera, config)
-        for fname in ff.listFiles("level0"):
+        fnames = []
+        for day in (previous, case):
+            fnames += VISSSlib.files.FindFiles(day, camera, config).listFiles("level0")
+        for fname in fnames:
             stamp = os.path.basename(fname).split("_")[-2]
             interval = paths.intervalOf(pd.to_datetime(stamp, format="%Y%m%d-%H%M%S"))
+            if interval.strftime("%Y%m%d") != case:
+                continue
             if (interval, role) in rain:
                 skipped += 1
                 continue
@@ -117,7 +130,9 @@ def runTrack(config, configFile, outdir, case, jobs, force):
     """Level 2: tracking of every level1detect file of a day, then stitching the files."""
     jobList = []
     for role, camera in _cameras(config).items():
-        tab = paths.listIntervalFiles(config, "level1detect", camera, case)
+        tab = paths.listIntervalFiles(
+            config, "level1detect", camera, case, byInterval=True
+        )
         jobList += [(fname, role) for fname in tab["fname"]]
     print(f"{case}: tracking {len(jobList)} files")
     Parallel(n_jobs=jobs)(
@@ -125,7 +140,9 @@ def runTrack(config, configFile, outdir, case, jobs, force):
         for fname, role in jobList
     )
     for role, camera in _cameras(config).items():
-        tab = paths.listIntervalFiles(config, "level2track", camera, case)
+        tab = paths.listIntervalFiles(
+            config, "level2track", camera, case, byInterval=True
+        )
         nLinks = tracking.stitchFiles(tab["fname"].tolist(), config, role)
         print(f"{case}: {role}: {nLinks} tracks continue over file boundaries")
 

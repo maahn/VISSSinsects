@@ -62,14 +62,14 @@ def level0Statistics(config, day):
     """
     previous = (pd.Timestamp(day) - pd.Timedelta(days=1)).strftime("%Y%m%d")
     files = level0.listFiles(config, period=(previous, day))
-    cols = ["l0_n_particles", "l0_fraction_round", "heavy_rain"]
+    if len(files) > 0:
+        files["interval"] = paths.intervalOf(files["time"])
+        files = files[pd.DatetimeIndex(files["interval"]).strftime("%Y%m%d") == day]
     if len(files) == 0:
         return pd.DataFrame(
-            columns=cols,
+            columns=["l0_n_particles", "l0_fraction_round", "heavy_rain"],
             index=pd.MultiIndex.from_arrays([[], []], names=["interval", "role"]),
         )
-    files["interval"] = paths.intervalOf(files["time"])
-    files = files[pd.DatetimeIndex(files["interval"]).strftime("%Y%m%d") == day]
     stats = pd.DataFrame(
         [level0.intervalStatistics(fname) for fname in files["fname"]],
         index=files.index,
