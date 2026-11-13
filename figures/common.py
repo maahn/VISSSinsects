@@ -193,3 +193,18 @@ def seasonMonths(ax):
 
     ax.xaxis.set_major_locator(mdates.MonthLocator())
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b"))
+
+
+def plainLogTicks(ax, which="both"):
+    """Label log axes with plain numbers (1, 10, 100; 2, 5 on the minor ticks)."""
+    from matplotlib.ticker import FuncFormatter, LogLocator
+
+    fmtr = FuncFormatter(lambda v, _: f"{v:g}")
+    for axis, on in (
+        (ax.xaxis, which in ("x", "both")),
+        (ax.yaxis, which in ("y", "both")),
+    ):
+        if on:
+            axis.set_major_formatter(fmtr)
+            axis.set_minor_locator(LogLocator(subs=(2, 5), numticks=20))
+            axis.set_minor_formatter(fmtr)
