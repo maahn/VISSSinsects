@@ -15,7 +15,7 @@ def config():
     return readSettings(os.path.join(REPO_ROOT, "config", "auwald_insects.yaml"))
 
 
-def detections(FWL, bodyLength, blur=150.0, Dmax=100.0, area=5000.0):
+def detections(FWL, bodyLength, blur=150.0, Dmax=200.0, area=5000.0):
     n = len(FWL)
     return xr.Dataset(
         {
@@ -48,8 +48,11 @@ def test_features_max_over_finite_values(config):
     assert feat["FWL"] == 6.0  # 30 mm is above maxFWL
     assert feat["body_length"] == 3.0
     assert feat["biomass_mg"] == pytest.approx(level3.biomass(6.0, config))
-    assert feat["Dmax_max"] == pytest.approx(100 * config.calibration.slope)
-    assert feat["area_median"] == pytest.approx(5000 * config.calibration.slope**2)
+    # slope in px/um: 200 px = 11.8 mm
+    mmPerPx = 1e-3 / config.calibration.slope
+    assert feat["Dmax_max"] == pytest.approx(200 * mmPerPx)
+    assert feat["Dmax_max"] == pytest.approx(11.76, abs=0.01)
+    assert feat["area_median"] == pytest.approx(5000 * mmPerPx**2)
     assert not feat["enough_frames"]
     assert feat["sharp"]
 
@@ -69,3 +72,11 @@ def test_features_two_cameras_use_max_frames(config):
     feat = level3.insectFeatures([a, b], [2, 7], config)
     assert feat["n_frames"] == 7 and feat["enough_frames"]
     assert feat["FWL"] == 5.0
+
+
+def test_features_reject_lengths_above_dmax(config):
+    # Dmax 50 px = 2.9 mm: body length 5 mm and FWL 4 mm are impossible
+    det = detections([2.0, 4.0], [1.5, 5.0], Dmax=50.0)
+    feat = level3.insectFeatures([det], [2], config)
+    assert feat["FWL"] == 2.0
+    assert feat["body_length"] == 1.5

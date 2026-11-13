@@ -55,28 +55,34 @@ def insectFeatures(detections, nFrames, config):
     nFrames : list of int
         Number of frames with a detection for each dataset.
     config : addict.Dict
-        Settings; the pixel size is ``config.calibration.slope`` [mm/px].
+        Settings; ``config.calibration.slope`` is the calibration in pixel per
+        micrometre (0.017 px/µm = 58.8 µm/px).
 
     Returns
     -------
     dict
         ``start_time``, ``end_time``, ``n_frames`` (maximum over the cameras),
         ``Dmax_max``, ``Dmax_median`` [mm], ``area_median`` [mm²], ``body_length``
-        (maximum of the finite values over all frames) [mm], ``FWL`` (maximum of the
-        finite values below ``maxFWL``) [mm], ``biomass_mg`` (NaN without FWL),
+        (maximum over the frames of the finite values not longer than the Dmax of
+        the frame) [mm], ``FWL`` (same, and below ``maxFWL``) [mm], ``biomass_mg``
+        (NaN without FWL),
         ``blur_median`` and the quality flags ``enough_frames`` and ``sharp``.
     """
     settings = config.insects.level3
-    slope = config.calibration.slope
+    # calibration slope in pixel per micrometre (VISSSlib convention)
+    mmPerPx = 1e-3 / config.calibration.slope
 
     def collect(name):
         return np.concatenate([d[name].values.astype(float) for d in detections])
 
     times = np.concatenate([d["capture_time"].values for d in detections])
+    Dmax = collect("Dmax") * mmPerPx
+    # body and wing cannot be longer than the whole insect in the same frame;
+    # longer values are degenerate ellipse fits or body/wing split errors
     bodyLength = collect("body_length")
-    bodyLength = bodyLength[np.isfinite(bodyLength)]
+    bodyLength = bodyLength[np.isfinite(bodyLength) & (bodyLength <= Dmax)]
     FWL = collect("FWL")
-    FWL = FWL[np.isfinite(FWL) & (FWL > 0) & (FWL < settings.maxFWL)]
+    FWL = FWL[np.isfinite(FWL) & (FWL > 0) & (FWL < settings.maxFWL) & (FWL <= Dmax)]
     FWLmax = FWL.max() if len(FWL) > 0 else np.nan
     blur = np.nanmedian(collect("blur"))
     nFramesMax = int(max(nFrames))
@@ -84,9 +90,9 @@ def insectFeatures(detections, nFrames, config):
         "start_time": times.min(),
         "end_time": times.max(),
         "n_frames": nFramesMax,
-        "Dmax_max": np.nanmax(collect("Dmax")) * slope,
-        "Dmax_median": np.nanmedian(collect("Dmax")) * slope,
-        "area_median": np.nanmedian(collect("area")) * slope**2,
+        "Dmax_max": np.nanmax(Dmax),
+        "Dmax_median": np.nanmedian(Dmax),
+        "area_median": np.nanmedian(collect("area")) * mmPerPx**2,
         "body_length": bodyLength.max() if len(bodyLength) > 0 else np.nan,
         "FWL": FWLmax,
         "biomass_mg": biomass(FWLmax, config),
