@@ -362,3 +362,13 @@ lengths above the frame's Dmax (degenerate ellipse fits, up to 18 m) are now ign
   distribution in the paper (methods + data availability).
 - **Level 0 rule.** Skip a camera file if `n_particles > 5000` and `fraction_round > 0.5` (standard
   visss_1.2 level1detect). Light rain is kept on purpose (rain analysis).
+
+## 4h. FWL statistic (2026-11-13)
+
+The body/wing split fails in single frames (e.g. a line from a leg tip, dark wing veins counted as body; poor on
+small insects of a few tens of px). Level 3 used the maximum over the frames, which picks those outliers.
+`scripts/fwl_quantile.py` compared quantiles 0.5/0.75/0.9/max over the season (details in the config comment):
+q90 agrees best between leader and follower (median deviation 17 vs 21 % for the max), removes the frame-number
+bias of the max (+22 vs +48 %) and the FWL close to Dmax (0.1 vs 5.2 %). `level3.lengthQuantile: 0.9` for FWL and
+body length. Effect: median FWL of sharp insects 2.2 -> 1.8 mm, dry mass 0.41 -> 0.28 mg; weekly Malaise rho of
+the daytime dry mass 0.79 -> 0.70 (p = 0.002; not used for the choice). Open: a geometric check of the FWL line.

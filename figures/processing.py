@@ -37,6 +37,7 @@ def main():
     m["procMinFrames"] = c.fmt(ins.level3.minFramesLevel3)
     m["procMinBlur"] = c.fmt(ins.level3.minBlur)
     m["procMaxFWL"] = c.fmt(ins.level3.maxFWL)
+    m["procLengthQuantilePercent"] = c.fmt(100 * ins.level3.get("lengthQuantile", 1.0))
     m["procDropFrames"] = c.fmt(ins.rain.isolationFrames)
     m["procDropDistancePx"] = c.fmt(ins.rain.isolationDistancePx)
     m["procRainMinDrops"] = c.fmt(ins.rain.minDrops)
