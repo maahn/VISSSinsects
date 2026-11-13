@@ -12,7 +12,10 @@ from visssinsects.config import REPO_ROOT, readSettings
 
 @pytest.fixture(scope="module")
 def config():
-    return readSettings(os.path.join(REPO_ROOT, "config", "auwald_insects.yaml"))
+    cfg = readSettings(os.path.join(REPO_ROOT, "config", "auwald_insects.yaml"))
+    # the tests below check the maximum; quantiles are tested separately
+    cfg.insects.level3.lengthQuantile = 1.0
+    return cfg
 
 
 def detections(FWL, bodyLength, blur=150.0, Dmax=200.0, area=5000.0):
@@ -80,3 +83,22 @@ def test_features_reject_lengths_above_dmax(config):
     feat = level3.insectFeatures([det], [2], config)
     assert feat["FWL"] == 2.0
     assert feat["body_length"] == 1.5
+
+
+def test_lengthStatistic():
+    values = np.array([1.0, 2.0, 3.0, 10.0])
+    assert level3.lengthStatistic(values, 1.0) == 10.0
+    assert level3.lengthStatistic(values, 0.5) == pytest.approx(2.5)
+    assert np.isnan(level3.lengthStatistic(np.array([]), 0.75))
+
+
+def test_features_length_quantile(config):
+    import copy
+
+    det = detections([1.0, 2.0, 3.0, 10.0], [1.0, 1.0, 1.0, 1.0])
+    cfg = copy.deepcopy(config)
+    cfg.insects.level3.lengthQuantile = 0.5
+    feat = level3.insectFeatures([det], [4], cfg)
+    assert feat["FWL"] == pytest.approx(2.5)
+    assert feat["n_FWL"] == 4
+    assert level3.insectFeatures([det], [4], config)["FWL"] == 10.0

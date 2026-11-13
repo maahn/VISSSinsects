@@ -208,6 +208,15 @@ insects:
     minFramesLevel3: 7
     # forewing lengths above this [mm] are not plausible (body/wing split errors) and ignored
     maxFWL: 25
+    # FWL and body length of an insect = this quantile of the valid values of its frames (1 = maximum, the original
+    # choice). The body/wing split fails in single frames (e.g. a line from a leg tip), and the maximum picks such
+    # outliers. scripts/fwl_quantile.py, all sharp level 3 insects of the season (n = 24,148; 11,010 matched with
+    # >= 3 valid frames per camera), quantile 0.5 / 0.75 / 0.9 / max: leader-follower agreement median |ln(L/F)|
+    # 0.27 / 0.19 / 0.16 / 0.19 (rho 0.46 / 0.61 / 0.68 / 0.67); median FWL increase from 3-5 to >= 51 valid frames
+    # +22 / +22 / +22 / +48 %; FWL > 0.8 Dmax 0 / 0 / 0.1 / 5.2 %; weekly Malaise rho of the daytime dry mass
+    # 0.59 / 0.65 / 0.70 / 0.79 (n = 17, not used for the choice). 0.9 agrees best between the cameras and removes
+    # the sampling bias of the maximum.
+    lengthQuantile: 0.9
     # sharp = median blur of the insect >= minBlur. FWL (and so biomass) is only meaningful for sharp insects: on blurry
     # blobs the 'wing' is the blur halo. Median FWL by median blur on 16 June and 20 Aug (n = 7578 + 4275 insects):
     # blur <= 30: 1.7-1.8 mm, 30-100: 1.0-1.2 mm, 100-300: 0.85 mm, > 300: 0.75-0.9 mm, i.e. it stops shrinking at about 100.

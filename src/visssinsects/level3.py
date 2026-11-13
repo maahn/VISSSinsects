@@ -42,6 +42,66 @@ def biomass(FWL, config):
     return np.where(np.isfinite(FWL) & (FWL > 0), mass, np.nan)[()]
 
 
+def lengthStatistic(values, quantile):
+    """
+    Length of an insect from the values of its frames.
+
+    Parameters
+    ----------
+    values : numpy.ndarray
+        Valid values of the frames.
+    quantile : float
+        Quantile of the values; 1 is the maximum.
+
+    Returns
+    -------
+    float
+        NaN without values.
+    """
+    if len(values) == 0:
+        return np.nan
+    if quantile >= 1:
+        return float(np.max(values))
+    return float(np.quantile(values, quantile))
+
+
+def validLengths(detections, config):
+    """
+    Valid body lengths and forewing lengths of the frames of an insect.
+
+    Body and wing cannot be longer than the whole insect in the same frame; longer
+    values are degenerate ellipse fits or body/wing split errors. FWL above
+    ``config.insects.level3.maxFWL`` is ignored too.
+
+    Parameters
+    ----------
+    detections : list of xarray.Dataset
+        See `insectFeatures`.
+    config : addict.Dict
+        Settings.
+
+    Returns
+    -------
+    bodyLength, FWL : numpy.ndarray
+        Valid values [mm].
+    """
+    mmPerPx = 1e-3 / config.calibration.slope
+    Dmax = np.concatenate([d["Dmax"].values.astype(float) for d in detections])
+    Dmax = Dmax * mmPerPx
+    bodyLength = np.concatenate(
+        [d["body_length"].values.astype(float) for d in detections]
+    )
+    FWL = np.concatenate([d["FWL"].values.astype(float) for d in detections])
+    bodyLength = bodyLength[np.isfinite(bodyLength) & (bodyLength <= Dmax)]
+    FWL = FWL[
+        np.isfinite(FWL)
+        & (FWL > 0)
+        & (FWL < config.insects.level3.maxFWL)
+        & (FWL <= Dmax)
+    ]
+    return bodyLength, FWL
+
+
 def insectFeatures(detections, nFrames, config):
     """
     Features of one insect from its detections in one or both cameras.
@@ -63,9 +123,9 @@ def insectFeatures(detections, nFrames, config):
     dict
         ``start_time``, ``end_time``, ``n_frames`` (maximum over the cameras),
         ``Dmax_max``, ``Dmax_median`` [mm], ``area_median`` [mm²], ``body_length``
-        (maximum over the frames of the finite values not longer than the Dmax of
-        the frame) [mm], ``FWL`` (same, and below ``maxFWL``) [mm], ``biomass_mg``
-        (NaN without FWL),
+        and ``FWL`` [mm] (quantile ``config.insects.level3.lengthQuantile`` of the
+        valid values of the frames, see `validLengths`; 1 = maximum), ``n_FWL``
+        (number of frames with a valid FWL), ``biomass_mg`` (NaN without FWL),
         ``blur_median`` and the quality flags ``enough_frames`` and ``sharp``.
     """
     settings = config.insects.level3
@@ -77,13 +137,9 @@ def insectFeatures(detections, nFrames, config):
 
     times = np.concatenate([d["capture_time"].values for d in detections])
     Dmax = collect("Dmax") * mmPerPx
-    # body and wing cannot be longer than the whole insect in the same frame;
-    # longer values are degenerate ellipse fits or body/wing split errors
-    bodyLength = collect("body_length")
-    bodyLength = bodyLength[np.isfinite(bodyLength) & (bodyLength <= Dmax)]
-    FWL = collect("FWL")
-    FWL = FWL[np.isfinite(FWL) & (FWL > 0) & (FWL < settings.maxFWL) & (FWL <= Dmax)]
-    FWLmax = FWL.max() if len(FWL) > 0 else np.nan
+    bodyLength, FWL = validLengths(detections, config)
+    quantile = settings.get("lengthQuantile", 1.0)
+    FWLinsect = lengthStatistic(FWL, quantile)
     blur = np.nanmedian(collect("blur"))
     nFramesMax = int(max(nFrames))
     return {
@@ -93,9 +149,10 @@ def insectFeatures(detections, nFrames, config):
         "Dmax_max": np.nanmax(Dmax),
         "Dmax_median": np.nanmedian(Dmax),
         "area_median": np.nanmedian(collect("area")) * mmPerPx**2,
-        "body_length": bodyLength.max() if len(bodyLength) > 0 else np.nan,
-        "FWL": FWLmax,
-        "biomass_mg": biomass(FWLmax, config),
+        "body_length": lengthStatistic(bodyLength, quantile),
+        "FWL": FWLinsect,
+        "n_FWL": len(FWL),
+        "biomass_mg": biomass(FWLinsect, config),
         "blur_median": blur,
         "enough_frames": nFramesMax >= settings.minFramesLevel3,
         "sharp": bool(blur >= settings.minBlur),
@@ -236,36 +293,10 @@ def insectTable(intervals, config):
     pandas.DataFrame
         One row per insect, see `processDay`.
     """
-    rows, dats = [], {"leader": {}, "follower": {}}
-    for interval, (matchFile, leaderFile, followerFile) in sorted(intervals.items()):
-        insects, data = _readInterval(matchFile, leaderFile, followerFile)
-        insects["interval"] = interval
-        rows.append(insects)
-        for role in dats:
-            dats[role][interval] = data[role]
-    if len(rows) == 0:
-        return pd.DataFrame()
-    rows = pd.concat(rows, ignore_index=True)
-    keys = [
-        [f"{role}:{g}" for role in ("leader", "follower") if (g := r[f"{role}_global"])]
-        for r in rows.to_dict("records")
-    ]
     result = []
-    for comp in _components(keys):
-        sub = rows.iloc[comp]
-        dets, frames, ids = [], [], {}
-        for role in ("leader", "follower"):
-            parts = {
-                (r.interval, int(r[f"{role}_track"]))
-                for _, r in sub.iterrows()
-                if r[f"{role}_track"] >= 0
-            }
-            det, n = _partDetections(parts, dats[role])
-            if det is not None:
-                dets.append(det)
-                frames.append(n)
-            ids[role] = sorted({g for g in sub[f"{role}_global"] if g})
-        features = insectFeatures(dets, frames, config)
+    for group in insectGroups(intervals):
+        features = insectFeatures(group["detections"], group["frames"], config)
+        ids, sub, frames = group["ids"], group["rows"], group["frames"]
         camera = "both" if ids["leader"] and ids["follower"] else None
         camera = camera or ("leader" if ids["leader"] else "follower")
         features.update(
@@ -281,12 +312,73 @@ def insectTable(intervals, config):
             }
         )
         result.append(features)
+    if len(result) == 0:
+        return pd.DataFrame()
     table = pd.DataFrame(result).sort_values(["interval_start", "start_time"])
     number = table.groupby("interval_start").cumcount()
     table["insect_id"] = [
         f"{i:%Y%m%d-%H%M%S}-{n:03d}" for i, n in zip(table["interval_start"], number)
     ]
     return table.reset_index(drop=True)
+
+
+def insectGroups(intervals):
+    """
+    Detections of every insect of several intervals.
+
+    Matched leader and follower tracks, and tracks that continue over a file boundary
+    (same global track id), form one insect.
+
+    Parameters
+    ----------
+    intervals : dict
+        ``interval`` -> (matchFile, leaderFile or None, followerFile or None), see
+        `dayFiles`.
+
+    Yields
+    ------
+    dict
+        ``rows`` (match entries of the insect), ``detections`` (list of datasets, one
+        per camera that saw it, leader first), ``frames`` (number of frames per
+        dataset), ``roles`` (camera role per dataset) and ``ids`` (role -> global
+        track ids).
+    """
+    rows, dats = [], {"leader": {}, "follower": {}}
+    for interval, (matchFile, leaderFile, followerFile) in sorted(intervals.items()):
+        insects, data = _readInterval(matchFile, leaderFile, followerFile)
+        insects["interval"] = interval
+        rows.append(insects)
+        for role in dats:
+            dats[role][interval] = data[role]
+    if len(rows) == 0:
+        return
+    rows = pd.concat(rows, ignore_index=True)
+    keys = [
+        [f"{role}:{g}" for role in ("leader", "follower") if (g := r[f"{role}_global"])]
+        for r in rows.to_dict("records")
+    ]
+    for comp in _components(keys):
+        sub = rows.iloc[comp]
+        dets, frames, roles, ids = [], [], [], {}
+        for role in ("leader", "follower"):
+            parts = {
+                (r.interval, int(r[f"{role}_track"]))
+                for _, r in sub.iterrows()
+                if r[f"{role}_track"] >= 0
+            }
+            det, n = _partDetections(parts, dats[role])
+            if det is not None:
+                dets.append(det)
+                frames.append(n)
+                roles.append(role)
+            ids[role] = sorted({g for g in sub[f"{role}_global"] if g})
+        yield {
+            "rows": sub,
+            "detections": dets,
+            "frames": frames,
+            "roles": roles,
+            "ids": ids,
+        }
 
 
 def intervalTable(config, day):
@@ -358,7 +450,28 @@ def processDay(config, day, skipExisting=False):
     statuses = observed[[f"{role}_status" for role in rain.ROLES]]
     if (statuses == "missing").all().all():
         return None
-    # level2track files of both cameras
+    insects = insectTable(dayFiles(config, day), config)
+    observed["n_insects"] = (
+        insects.groupby("interval_start").size().reindex(observed.index).fillna(0)
+        if len(insects)
+        else 0
+    ).astype(int)
+    ds = _toDataset(insects, observed)
+    os.makedirs(os.path.dirname(outName), exist_ok=True)
+    ds.to_netcdf(outName + ".tmp")
+    os.replace(outName + ".tmp", outName)
+    return outName
+
+
+def dayFiles(config, day):
+    """
+    Level 2.5 and level 2 files of the intervals of a day.
+
+    Returns
+    -------
+    dict
+        ``interval`` -> (matchFile, leaderFile or None, followerFile or None).
+    """
     tracks = {
         role: paths.listIntervalFiles(
             config, "level2track", config[role], day, byInterval=True
@@ -372,7 +485,7 @@ def processDay(config, day, skipExisting=False):
         .drop_duplicates("interval", keep="last")
         .set_index("interval")["fname"]
     )
-    intervals = {
+    return {
         interval: (
             fname,
             tracks["leader"].get(interval),
@@ -380,17 +493,6 @@ def processDay(config, day, skipExisting=False):
         )
         for interval, fname in matches.items()
     }
-    insects = insectTable(intervals, config)
-    observed["n_insects"] = (
-        insects.groupby("interval_start").size().reindex(observed.index).fillna(0)
-        if len(insects)
-        else 0
-    ).astype(int)
-    ds = _toDataset(insects, observed)
-    os.makedirs(os.path.dirname(outName), exist_ok=True)
-    ds.to_netcdf(outName + ".tmp")
-    os.replace(outName + ".tmp", outName)
-    return outName
 
 
 def _toDataset(insects, observed):
