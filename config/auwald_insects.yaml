@@ -103,6 +103,8 @@ insects:
         lagsMin: [-60, 180]
         baselineLagsMin: [-60, -10]
         minBaselineIntervals: 3
+        # lags with fewer events are not plotted
+        minEvents: 3
       malaise:
         # hourly samples (11-14 June) are at most this long [h]; weekly samples at least minWeeklyH
         maxHourlyH: 2
