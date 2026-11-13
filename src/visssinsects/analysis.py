@@ -68,7 +68,7 @@ def loadSeason(config, days=None):
     return insects, intervals
 
 
-def selectInsects(insects, sample):
+def selectInsects(insects, sample, minBlur=None):
     """
     Boolean mask of the insects of a sample.
 
@@ -79,22 +79,30 @@ def selectInsects(insects, sample):
     sample : str
         ``all``, ``level3`` (at least ``minFramesLevel3`` frames, any blur) or
         ``sharp`` (level3 and sharp; FWL and biomass are meaningful only for these).
+    minBlur : float, optional
+        Keep only insects with ``blur_median >= minBlur`` (in addition to the
+        sample). None or 0 keeps all.
 
     Returns
     -------
     pandas.Series of bool
     """
     if sample == "all":
-        return pd.Series(True, index=insects.index)
-    mask = insects["enough_frames"].astype(bool)
-    if sample == "level3":
-        return mask
-    if sample == "sharp":
-        return mask & insects["sharp"].astype(bool)
-    raise ValueError(f"unknown sample {sample}")
+        mask = pd.Series(True, index=insects.index)
+    elif sample == "level3":
+        mask = insects["enough_frames"].astype(bool)
+    elif sample == "sharp":
+        mask = insects["enough_frames"].astype(bool) & insects["sharp"].astype(bool)
+    else:
+        raise ValueError(f"unknown sample {sample}")
+    if minBlur:
+        mask = mask & (insects["blur_median"] >= minBlur)
+    return mask
 
 
-def intervalCounts(insects, intervals, sample="level3", by=None, bins=None, when="all"):
+def intervalCounts(
+    insects, intervals, sample="level3", by=None, bins=None, when="all", minBlur=None
+):
     """
     Number of insects per usable interval, optionally per class.
 
@@ -114,6 +122,8 @@ def intervalCounts(insects, intervals, sample="level3", by=None, bins=None, when
         dominated by insects attracted by the VISSS backlight (and counted several
         times while they circle it), so rates that describe the natural activity
         use ``day``.
+    minBlur : float, optional
+        See `selectInsects`.
 
     Returns
     -------
@@ -129,7 +139,7 @@ def intervalCounts(insects, intervals, sample="level3", by=None, bins=None, when
     elif when != "all":
         raise ValueError(f"unknown when {when}")
     usable = intervals.index[keep]
-    sel = insects[selectInsects(insects, sample)]
+    sel = insects[selectInsects(insects, sample, minBlur)]
     if by is None:
         counts = sel.groupby("interval_start").size().to_frame("n")
     else:
@@ -142,6 +152,38 @@ def intervalCounts(insects, intervals, sample="level3", by=None, bins=None, when
     counts = counts.reindex(usable, fill_value=0)
     counts.index.name = "interval"
     return counts
+
+
+def intervalSums(insects, intervals, column, sample="sharp", when="all"):
+    """
+    Sum of an insect property (e.g. ``biomass_mg``) per usable interval.
+
+    Parameters
+    ----------
+    insects, intervals : pandas.DataFrame
+        From `loadSeason`.
+    column : str
+        Insect column; NaN values count as 0.
+    sample, when : str, optional
+        See `intervalCounts`.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Index as `intervalCounts`; one column named ``column``.
+    """
+    keep = intervals["usable"].astype(bool)
+    if when == "day":
+        keep &= intervals["daylight"].astype(bool)
+    elif when == "night":
+        keep &= ~intervals["daylight"].astype(bool)
+    elif when != "all":
+        raise ValueError(f"unknown when {when}")
+    sel = insects[selectInsects(insects, sample)]
+    sums = sel.groupby("interval_start")[column].sum().to_frame(column)
+    sums = sums.reindex(intervals.index[keep], fill_value=0.0)
+    sums.index.name = "interval"
+    return sums
 
 
 def dielCycle(counts, intervals, binHours=1):
@@ -399,3 +441,160 @@ def rainComposite(counts, intervals, events, lagsMin):
                 row[col] = values[col] if values is not None else np.nan
             rows.append(row)
     return pd.DataFrame(rows)
+
+
+def spearman(x, y):
+    """
+    Spearman rank correlation of the pairs without missing values.
+
+    Parameters
+    ----------
+    x, y : array-like
+        Same length.
+
+    Returns
+    -------
+    rho, p : float
+        Coefficient and two-sided p value (NaN for fewer than 3 pairs).
+    n : int
+        Number of pairs used.
+    """
+    from scipy import stats
+
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    ok = np.isfinite(x) & np.isfinite(y)
+    if ok.sum() < 3:
+        return np.nan, np.nan, int(ok.sum())
+    rho, p = stats.spearmanr(x[ok], y[ok])
+    return float(rho), float(p), int(ok.sum())
+
+
+def binnedMedian(x, y, nBins=8, minCount=10):
+    """
+    Median and interquartile range of y in classes of x with equal numbers of pairs.
+
+    Parameters
+    ----------
+    x, y : array-like
+        Same length; pairs with a missing value are dropped.
+    nBins : int, optional
+        Number of quantile classes of x (fewer if x has many equal values).
+    minCount : int, optional
+        Classes with fewer pairs are dropped.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Per class: ``x`` (median of x), ``x_lo``, ``x_hi`` (class edges), ``n``,
+        ``q25``, ``median``, ``q75`` of y.
+    """
+    df = pd.DataFrame({"x": np.asarray(x, float), "y": np.asarray(y, float)})
+    df = df.dropna()
+    if len(df) == 0:
+        return pd.DataFrame(columns=["x", "x_lo", "x_hi", "n", "q25", "median", "q75"])
+    cls = pd.qcut(df["x"], nBins, duplicates="drop")
+    g = df.groupby(cls, observed=True)
+    out = pd.DataFrame(
+        {
+            "x": g["x"].median(),
+            "x_lo": g["x"].min(),
+            "x_hi": g["x"].max(),
+            "n": g.size(),
+            "q25": g["y"].quantile(0.25),
+            "median": g["y"].median(),
+            "q75": g["y"].quantile(0.75),
+        }
+    )
+    return out[out["n"] >= minCount].reset_index(drop=True)
+
+
+def relativeToBaseline(composite, column, baselineLagsMin, minBaseline=3):
+    """
+    Express a rain composite relative to the pre-onset baseline of each event.
+
+    Parameters
+    ----------
+    composite : pandas.DataFrame
+        `rainComposite`.
+    column : str
+        Count column.
+    baselineLagsMin : sequence of int
+        Lags [min] that form the baseline (before the onset).
+    minBaseline : int, optional
+        Events with fewer usable baseline intervals are dropped.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The composite with ``baseline`` (mean rate in the baseline lags) and
+        ``relative`` (rate / baseline); events with fewer than ``minBaseline``
+        usable baseline intervals or a baseline of 0 are dropped.
+    """
+    base = composite[composite["lag_min"].isin(baselineLagsMin)]
+    grp = base.groupby("event")[column]
+    baseline = grp.mean()[grp.count() >= minBaseline]
+    baseline = baseline[baseline > 0]
+    out = composite[composite["event"].isin(baseline.index)].copy()
+    out["baseline"] = out["event"].map(baseline)
+    out["relative"] = out[column] / out["baseline"]
+    return out
+
+
+def dailyCoverage(intervals):
+    """
+    Daily (UTC) data coverage and rain share.
+
+    Parameters
+    ----------
+    intervals : pandas.DataFrame
+        `loadSeason`.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Index ``date``: ``usable`` (fraction of the 144 intervals with both cameras
+        observed), ``rain_flag`` (fraction of the intervals flagged as rain by the
+        VISSS, see `visssinsects.rain`) and ``gauge_rain`` (fraction with gauge rain).
+    """
+    day = intervals.index.normalize()
+    perDay = 144
+    out = pd.DataFrame(
+        {
+            "usable": intervals["usable"].astype(float).groupby(day).sum() / perDay,
+            "rain_flag": (intervals["rain"] == 1).groupby(day).sum() / perDay,
+            "gauge_rain": (intervals["precipitation_duration_s"] > 0).groupby(day).sum()
+            / perDay,
+        }
+    )
+    out.index.name = "date"
+    return out
+
+
+def gapStatistics(intervals):
+    """
+    Share of intervals that are not usable (data gaps) in rain and without rain.
+
+    Parameters
+    ----------
+    intervals : pandas.DataFrame
+        `loadSeason`.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Rows ``gauge_rain`` and ``gauge_dry`` (intervals with / without rain in the
+        crane gauge; intervals without gauge data are left out): ``n`` intervals,
+        ``n_gap`` not usable, ``gap_fraction``, ``gap_share`` (share of all gap
+        intervals with a gauge value that fall in this row).
+    """
+    known = intervals["precipitation_duration_s"].notna()
+    wet = intervals["precipitation_duration_s"] > 0
+    gap = ~intervals["usable"].astype(bool)
+    rows = {}
+    for name, sel in (("gauge_rain", known & wet), ("gauge_dry", known & ~wet)):
+        rows[name] = {"n": int(sel.sum()), "n_gap": int((sel & gap).sum())}
+    out = pd.DataFrame(rows).T
+    out["gap_fraction"] = out["n_gap"] / out["n"]
+    out["gap_share"] = out["n_gap"] / out["n_gap"].sum()
+    return out

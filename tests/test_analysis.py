@@ -121,3 +121,73 @@ def test_intervalCounts_day_night():
     night = analysis.intervalCounts(ins, iv, when="night")
     assert day["n"].sum() == 2 and night["n"].sum() == 1
     assert len(day) + len(night) == len(iv)
+
+
+def test_selectInsects_minBlur():
+    ins = _insects(["2024-07-01 00:00"] * 3, blur_median=[5.0, 50.0, 500.0])
+    assert analysis.selectInsects(ins, "level3").sum() == 3
+    assert analysis.selectInsects(ins, "level3", minBlur=10).sum() == 2
+    iv = _intervals()
+    counts = analysis.intervalCounts(ins, iv, minBlur=100)
+    assert counts["n"].sum() == 1
+
+
+def test_intervalSums():
+    iv = _intervals()
+    ins = _insects(
+        ["2024-07-01 00:00", "2024-07-01 00:00", "2024-07-01 00:10"],
+        biomass_mg=[0.5, np.nan, 2.0],
+        sharp=[True, True, False],
+    )
+    sums = analysis.intervalSums(ins, iv, "biomass_mg", sample="sharp")
+    assert len(sums) == len(iv)
+    assert sums.loc["2024-07-01 00:00", "biomass_mg"] == 0.5
+    assert sums["biomass_mg"].sum() == 0.5
+
+
+def test_spearman_and_binnedMedian():
+    x = np.arange(100.0)
+    rho, p, n = analysis.spearman(x, x**2)
+    assert np.isclose(rho, 1.0) and p < 1e-6 and n == 100
+    y = x.copy()
+    y[5] = np.nan
+    assert analysis.spearman(x, y)[2] == 99
+    assert np.isnan(analysis.spearman([1, 2], [1, 2])[0])
+    b = analysis.binnedMedian(x, 2 * x, nBins=4, minCount=5)
+    assert len(b) == 4 and (b["n"] == 25).all()
+    assert np.all(np.diff(b["median"]) > 0)
+    assert np.allclose(b["median"], 2 * b["x"])
+    assert len(analysis.binnedMedian(x, x, nBins=4, minCount=30)) == 0
+
+
+def test_relativeToBaseline():
+    lags = [-30, -20, -10, 0, 10]
+    rows = []
+    for ev, base in enumerate([6.0, 0.0, 12.0]):
+        for lag in lags:
+            n = base if lag < 0 else base * 2
+            rows.append({"event": ev, "class": "light", "lag_min": lag, "n": n})
+    comp = pd.DataFrame(rows)
+    comp.loc[(comp.event == 2) & (comp.lag_min < -10), "n"] = np.nan
+    out = analysis.relativeToBaseline(comp, "n", [-30, -20, -10], minBaseline=2)
+    # event 1 has baseline 0, event 2 has one usable baseline interval
+    assert set(out["event"]) == {0}
+    assert np.allclose(out.loc[out.lag_min >= 0, "relative"], 2.0)
+    assert np.allclose(out.loc[out.lag_min < 0, "relative"], 1.0)
+
+
+def test_dailyCoverage_and_gapStatistics():
+    iv = _intervals(periods=144 * 2)
+    iv["rain"] = 0.0
+    iv.loc["2024-07-01 00:00":"2024-07-01 05:50", "rain"] = 1.0  # 36 intervals
+    iv.loc["2024-07-01 00:00":"2024-07-01 05:50", "usable"] = False
+    iv.loc["2024-07-01 00:00":"2024-07-01 02:50", "precipitation_duration_s"] = 300.0
+    cov = analysis.dailyCoverage(iv)
+    assert np.isclose(cov.loc["2024-07-01", "usable"], 1 - 36 / 144)
+    assert np.isclose(cov.loc["2024-07-01", "rain_flag"], 36 / 144)
+    assert np.isclose(cov.loc["2024-07-01", "gauge_rain"], 18 / 144)
+    assert cov.loc["2024-07-02", "usable"] == 1.0
+    gaps = analysis.gapStatistics(iv)
+    assert gaps.loc["gauge_rain", "gap_fraction"] == 1.0
+    assert np.isclose(gaps.loc["gauge_dry", "gap_fraction"], 18 / (288 - 18))
+    assert np.isclose(gaps["gap_share"].sum(), 1.0)
