@@ -113,8 +113,12 @@ insects:
       blurLimits: [0, 10, 30, 100]
       blurCrops:
         # example crops per blur class: edges of blur_median, number of crops per class
-        edges: [0, 10, 30, 100, 1.0e9]
-        nPerClass: 8
+        day: '20240820'
+        edges: [0, 10, 30, 100, 1000000000]
+        nPerClass: 6
+        columns: 3
+        # crops are shrunk to fit this box [px, height x width]
+        maxSize: [100, 100]
         seed: 1
   # Level 2: tracking within one camera and 10-min file (visssinsects.tracking)
   # round detections are raindrops (in consecutive frames they appear as identical blobs at different
