@@ -182,3 +182,55 @@ def test_bugs_are_not_hidden(monkeypatch):
     cropped, mask, cnt = _insect_with_contour()
     with pytest.raises(NameError):
         bodyWingFeatures(cropped, mask, cnt, SLOPE)
+
+
+def _check():
+    return {
+        "minFractionInInsect": 0.9,
+        "maxBaseDistancePx": 2,
+        "minTipWidthPx": 3,
+        "minTipRatio": 0.5,
+    }
+
+
+def _masks():
+    """Body (disc at 30, 30), a broad wing to the right, a thin leg to the left."""
+    body = np.zeros((60, 100), np.uint8)
+    cv2.circle(body, (30, 30), 8, 255, -1)
+    wing = np.zeros_like(body)
+    cv2.rectangle(wing, (38, 24), (80, 36), 255, -1)
+    cv2.line(wing, (22, 30), (2, 30), 255, 1)  # leg
+    particle = cv2.bitwise_or(body, wing)
+    return particle, body, wing
+
+
+def test_check_accepts_wing():
+    particle, body, wing = _masks()
+    assert bodywing.checkFWLLine((80, 30), (38, 30), particle, body, wing, _check())
+
+
+def test_check_rejects_leg():
+    particle, body, wing = _masks()
+    m = bodywing.lineMetrics((2, 30), (22, 30), particle, body, wing)
+    assert m["tipWidth"] < 3
+    assert not bodywing.checkFWLLine((2, 30), (22, 30), particle, body, wing, _check())
+
+
+def test_check_rejects_line_outside_image():
+    particle, body, wing = _masks()
+    # tip far outside the image: only the part inside is on the insect
+    assert not bodywing.checkFWLLine(
+        (160, 30), (38, 30), particle, body, wing, _check()
+    )
+
+
+def test_check_rejects_margin_line():
+    particle, body, wing = _masks()
+    # a line along the body margin: base and tip both close to the body
+    margin = np.zeros_like(body)
+    cv2.circle(margin, (30, 30), 11, 255, 3)
+    particle = cv2.bitwise_or(particle, margin)
+    wing = cv2.bitwise_or(wing, margin)
+    m = bodywing.lineMetrics((30, 41), (38, 32), particle, body, wing)
+    assert m["tipRatio"] < 0.5
+    assert not bodywing.checkFWLLine((30, 41), (38, 32), particle, body, wing, _check())

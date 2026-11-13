@@ -87,6 +87,11 @@ class InsectParticle(singleParticle):
         for name in FEATURE_NAMES:
             setattr(self, name, np.nan)
         self._slope = config.calibration.slope
+        check = config.get("insects", {}).get("detection", {}).get("fwlLineCheck")
+        if check and check.get("enabled", True):
+            self._lineCheck = {k: v for k, v in dict(check).items() if k != "enabled"}
+        else:
+            self._lineCheck = None
         self._featuresDone = False
         super().__init__(parent, config, *args, **kwargs)
 
@@ -95,7 +100,11 @@ class InsectParticle(singleParticle):
         if self._featuresDone or not getattr(self, "success", False):
             return
         features = bodyWingFeatures(
-            self.particleBoxCropped, self.particleBoxMask, self.cnt, self._slope
+            self.particleBoxCropped,
+            self.particleBoxMask,
+            self.cnt,
+            self._slope,
+            self._lineCheck,
         )
         for name, value in features.items():
             setattr(self, name, value)

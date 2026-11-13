@@ -39,6 +39,20 @@ insects:
     # cut through the insects (20 Aug 21:40: median Dmax 53/80/91 px for 8x12/3x3/none, crops with dark edges
     # 21/3/0 %). 3x3 is what the paper describes; without erosion the blur halo of the mask grows a little.
     erodeKernel: [3, 3]
+    # geometric check of the forewing line (visssinsects.bodywing.checkFWLLine). The wing mask (insect mask minus
+    # body) also holds legs, antennae and the blurred margin of the body; on 369 sharp detections of 3 days 75 % of
+    # the legacy FWL lines failed at least one criterion: lines along legs/antennae are 1-2 px wide at the tip, lines
+    # along the blurred margin end close to the body, some lines leave the insect or the image.
+    # Disabled: on 842 matched sharp insects (12 days, scripts/fwl_check_eval.py) the check keeps
+    # 16 % instead of 61 % of the frames with an FWL and makes the two cameras agree less
+    # (Spearman rho 0.72 -> 0.58, within 20 %: 58 % -> 42 %, median |ln(L/F)| 0.153 -> 0.211).
+    # It removes lines without making the remaining ones more consistent.
+    fwlLineCheck:
+      enabled: false
+      minFractionInInsect: 0.9   # share of the whole line on the insect mask
+      maxBaseDistancePx: 2       # base (body ellipse vertex) at most this far from the body
+      minTipWidthPx: 3           # width of the wing mask along the outer half of the line
+      minTipRatio: 0.5           # tip distance to the body / line length
   # Level 0 screening reads the standard snow-processing level1detect files
   level0:
     standardLevel1detect: /projekt1/ag_maahn/data_obs_nobackup/auwald/visss_1.2/level1detect

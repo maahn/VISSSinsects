@@ -17,6 +17,13 @@ of the particle mask set to 255) and its mask. The algorithm assumes that
 Where the legacy logic is questionable it is reproduced anyway and marked with
 ``# LEGACY:``. All lengths are in mm, areas in mm2 and angles in degrees.
 
+Optional geometric check of the FWL line (``lineCheck``, `checkFWLLine`): the legacy
+rule accepts any line that runs mostly through the wing mask, but the wing mask (insect
+mask minus body) also holds legs, antennae and the blurred margin of the body, and the
+test only covered the part of the line inside the image. With the check, a line is only
+accepted if it lies inside the insect, starts at the body, is wide at the tip (not a leg)
+and ends away from the body (not the margin).
+
 Fallbacks (as in the legacy code)
 
 * no histogram peak, no body contour, fewer than 5 contour points, or an OpenCV error on
@@ -59,7 +66,7 @@ class _WingGeometry:
         self.angleRad = angleRad
 
 
-def bodyWingFeatures(particleBoxCropped, particleBoxMask, cnt, slope):
+def bodyWingFeatures(particleBoxCropped, particleBoxMask, cnt, slope, lineCheck=None):
     """
     Estimate body and wing properties of an insect.
 
@@ -75,6 +82,8 @@ def bodyWingFeatures(particleBoxCropped, particleBoxMask, cnt, slope):
     slope : float
         Calibration slope of the camera in pixel per micrometre
         (``config.calibration.slope``).
+    lineCheck : dict, optional
+        Geometric check of the FWL line, see `checkFWLLine`; None: legacy rule only.
 
     Returns
     -------
@@ -86,7 +95,7 @@ def bodyWingFeatures(particleBoxCropped, particleBoxMask, cnt, slope):
     # Only OpenCV errors on degenerate shapes (e.g. a body contour on which an ellipse
     # cannot be fitted) give NaN. Anything else is a bug and is raised.
     try:
-        return _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope)
+        return _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope, lineCheck)
     except cv2.error:
         return _nanFeatures()
 
@@ -95,7 +104,7 @@ def _nanFeatures():
     return {name: np.nan for name in FEATURE_NAMES}
 
 
-def bodyWingGeometry(particleBoxCropped, particleBoxMask, slope):
+def bodyWingGeometry(particleBoxCropped, particleBoxMask, slope, lineCheck=None):
     """
     Body/wing split of one detection with the shapes needed to draw it.
 
@@ -107,6 +116,8 @@ def bodyWingGeometry(particleBoxCropped, particleBoxMask, slope):
         See `bodyWingFeatures`.
     slope : float
         Calibration slope in pixel per micrometre.
+    lineCheck : dict, optional
+        See `checkFWLLine`.
 
     Returns
     -------
@@ -149,9 +160,17 @@ def bodyWingGeometry(particleBoxCropped, particleBoxMask, slope):
     geometry = _WingGeometry(
         body["center"], body["angleRad"], body["vertices"], wingMask
     )
+    accept = None
+    if lineCheck is not None:
+
+        def accept(tip, vertex):
+            return checkFWLLine(
+                tip, vertex, particleBoxMask, bodyMask, wingMask, lineCheck
+            )
+
     fwlLine = None
     if len(wingContours) > 0:
-        FWL, FWL_angle, fwlLine = _forewingLine(wingContours, geometry, slope)
+        FWL, FWL_angle, fwlLine = _forewingLine(wingContours, geometry, slope, accept)
     else:
         FWL = FWL_angle = np.nan
     # LEGACY: np.sum(generator) is deprecated; it evaluates to the builtin sum, so 0 for an
@@ -175,8 +194,8 @@ def bodyWingGeometry(particleBoxCropped, particleBoxMask, slope):
     }
 
 
-def _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope):
-    geometry = bodyWingGeometry(particleBoxCropped, particleBoxMask, slope)
+def _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope, lineCheck=None):
+    geometry = bodyWingGeometry(particleBoxCropped, particleBoxMask, slope, lineCheck)
     return _nanFeatures() if geometry is None else geometry["features"]
 
 
@@ -256,7 +275,91 @@ def _fitBodyEllipse(bodyContour, slope):
     }
 
 
-def _forewingLine(wingContours, geometry, slope):
+def _linePoints(start, end, step=0.5):
+    """Points along a line every ``step`` pixels, including both ends."""
+    start, end = np.asarray(start, float), np.asarray(end, float)
+    n = max(int(np.hypot(*(end - start)) / step), 1) + 1
+    t = np.linspace(0, 1, n)
+    return start[None] + t[:, None] * (end - start)[None]
+
+
+def _inMask(points, mask):
+    """True for points on a non-zero mask pixel; points outside the image are False."""
+    x = np.round(points[:, 0]).astype(int)
+    y = np.round(points[:, 1]).astype(int)
+    inside = (x >= 0) & (y >= 0) & (x < mask.shape[1]) & (y < mask.shape[0])
+    out = np.zeros(len(points), dtype=bool)
+    out[inside] = mask[y[inside], x[inside]] > 0
+    return out
+
+
+def lineMetrics(tip, vertex, particleMask, bodyMask, wingMask):
+    """
+    Geometry of an FWL line from an ellipse vertex (base) to a wing tip.
+
+    Returns
+    -------
+    dict
+        ``fractionInInsect`` (share of the whole line, also outside the image, on the
+        particle mask), ``baseDistance`` (distance of the base to the body [px], inf
+        outside the image), ``tipWidth`` (twice the median distance to the wing mask
+        border along the outer half of the line [px]) and ``tipRatio`` (distance of
+        the tip to the body divided by the line length).
+    """
+    points = _linePoints(vertex, tip)
+    length = float(np.hypot(tip[0] - vertex[0], tip[1] - vertex[1]))
+    notBody = (bodyMask == 0).astype(np.uint8)
+    distBody = cv2.distanceTransform(notBody, cv2.DIST_L2, 3)
+    distWing = cv2.distanceTransform((wingMask > 0).astype(np.uint8), cv2.DIST_L2, 3)
+
+    def at(dist, point):
+        x, y = int(round(point[0])), int(round(point[1]))
+        if 0 <= x < dist.shape[1] and 0 <= y < dist.shape[0]:
+            return float(dist[y, x])
+        return np.inf
+
+    outer = points[len(points) // 2 :]
+    widths = [at(distWing, p) for p in outer]
+    widths = [w for w in widths if np.isfinite(w)]
+    return {
+        "fractionInInsect": float(_inMask(points, particleMask).mean()),
+        "baseDistance": at(distBody, vertex),
+        "tipWidth": 2 * float(np.median(widths)) if widths else 0.0,
+        "tipRatio": at(distBody, tip) / length if length > 0 else 0.0,
+    }
+
+
+def checkFWLLine(tip, vertex, particleMask, bodyMask, wingMask, check):
+    """
+    Geometric plausibility of an FWL line.
+
+    Parameters
+    ----------
+    tip, vertex : tuple
+        Wing tip and ellipse vertex (base of the line) [px].
+    particleMask, bodyMask, wingMask : numpy.ndarray
+        Masks of the insect, the body and the wings.
+    check : dict
+        ``minFractionInInsect``, ``maxBaseDistancePx``, ``minTipWidthPx`` and
+        ``minTipRatio`` (see `lineMetrics`).
+
+    Returns
+    -------
+    bool
+        True if the line lies inside the insect, starts at the body, is wide at the
+        tip (a wing, not a leg or antenna) and ends away from the body (not the blurred
+        margin of the body).
+    """
+    m = lineMetrics(tip, vertex, particleMask, bodyMask, wingMask)
+    return (
+        m["fractionInInsect"] >= check["minFractionInInsect"]
+        and m["baseDistance"] <= check["maxBaseDistancePx"]
+        and m["tipWidth"] >= check["minTipWidthPx"]
+        and m["tipRatio"] >= check["minTipRatio"]
+    )
+
+
+def _forewingLine(wingContours, geometry, slope, accept=None):
     """
     Forewing length and its angle from the wing contours.
 
@@ -268,6 +371,9 @@ def _forewingLine(wingContours, geometry, slope):
         Body ellipse vertices and wing mask.
     slope : float
         Calibration slope in pixel per micrometre.
+    accept : callable, optional
+        ``accept(tip, vertex)``; lines for which it is False are dropped (geometric
+        check, see `checkFWLLine`).
 
     Returns
     -------
@@ -297,6 +403,12 @@ def _forewingLine(wingContours, geometry, slope):
         for length, tipVertex in lines
         if _isLineInMask(tipVertex[0], tipVertex[1], geometry.wingMask)
     ]
+    if accept is not None:
+        validLines = [
+            (length, tipVertex)
+            for length, tipVertex in validLines
+            if accept(tipVertex[0], tipVertex[1])
+        ]
     if not validLines:
         return np.nan, np.nan, None
     length, (tip, vertex) = max(validLines, key=lambda x: x[0])
