@@ -275,7 +275,21 @@ subtraction and filters changed since 2024). Differences must be small or explai
   status (observed / skipped as heavy rain in L0 / no video). Heavy-rain intervals skipped in L0 must count as observed
   rain, not as a data gap. Rain flag threshold from comparison with the crane gauge after the season run.
   Done (`rain.intervalRain`, `level3.intervalTable`): all 144 intervals per day, status observed / heavy_rain /
-  no_video / failed / missing. Threshold still open.
+  no_video / failed / missing.
+  **Rain flag (2026-11-13):** round detections alone are no rain indicator: round-looking insects are 3-6 % of the
+  dry detections (90 % quantile 49 round per dry interval). Raindrops cross the image within one frame, so
+  `n_drops` counts round detections without any detection within 60 px in +-2 frames (sample: 12 Sep 04:50 462
+  round -> 1 drop; rain intervals keep nearly all). Flag `rain` = heavy-rain skip in a camera, or >= 20 drops that
+  are >= 10 % of the detections of a camera; NaN if no camera observed. Gauge (crane, duration > 0, time stamp =
+  interval end): POD 77 % (86 % for >= 60 s rain; the heavier rain is mostly skipped in L0 anyway), false alarms
+  0.57 % of intervals > 1 h from gauge rain. Many "false alarms" are 20-40 min before gauge onset (VISSS sees the
+  event start earlier). Details in the config comment.
+  Season (job 113596): rain 800 intervals (133 h), no rain 14,279, unknown 1,913. **The video gaps are not random:**
+  63 % of the intervals with gauge rain have no leader video, but only 8 % of the dry ones; 234 of the 267 mm of
+  gauge rain fell in no_video intervals (616 intervals no_video in both cameras). The level0txt metadata exist there.
+  So "no_video" mostly means rain (videos apparently not kept during rain; cause unknown, ask Max). Consequences:
+  counts normalised by observed time are fine, but rain composites and the rain share of the season must use the
+  gauge (or level0txt) for these intervals, and the data-gap statement in the paper must say so.
 - **Day ownership.** A video started at 23:59:59 lies in the previous day's directory but belongs to the 00:00
   interval. All steps now select files by interval (`byInterval`), so every file belongs to exactly one day and days
   can run in parallel (before, detect/track listed by directory and match/level3 by interval -> race, level 3 KeyError
