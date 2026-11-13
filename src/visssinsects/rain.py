@@ -176,7 +176,8 @@ def intervalRain(config, day):
     pandas.DataFrame
         Index ``interval`` (all 144 of the day); per camera role the columns
         ``{role}_status``, ``{role}_n_detections``, ``{role}_n_round``,
-        ``{role}_l0_n_particles`` and ``{role}_l0_fraction_round``.
+        ``{role}_n_drops``, ``{role}_l0_n_particles`` and
+        ``{role}_l0_fraction_round``, and ``rain`` (`rainFlag`).
     """
     intervals = _dayIntervals(day)
     l0 = level0Statistics(config, day)
@@ -221,4 +222,48 @@ def intervalRain(config, day):
         out[f"{role}_n_drops"] = nDrops.values
         out[f"{role}_l0_n_particles"] = sub["l0_n_particles"].astype(float).values
         out[f"{role}_l0_fraction_round"] = sub["l0_fraction_round"].astype(float).values
+    out["rain"] = rainFlag(out, config)
     return out
+
+
+def rainFlag(table, config):
+    """
+    Rain flag of the intervals.
+
+    An interval is rainy if a camera skipped it as heavy rain (level 0), or if in a
+    camera that observed it at least ``config.insects.rain.minDrops`` isolated round
+    detections (`isolatedRound`) were found and these are at least
+    ``config.insects.rain.minDropFraction`` of all its detections.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame
+        Interval table of `intervalRain` (``{role}_status``, ``{role}_n_drops``,
+        ``{role}_n_detections``).
+    config : addict.Dict
+        Settings.
+
+    Returns
+    -------
+    numpy.ndarray of float
+        1 (rain), 0 (no rain) or NaN (no camera observed the interval and none
+        skipped it as heavy rain).
+    """
+    settings = config.insects.rain
+    rain = np.zeros(len(table), dtype=bool)
+    known = np.zeros(len(table), dtype=bool)
+    for role in ROLES:
+        status = table[f"{role}_status"].values
+        drops = table[f"{role}_n_drops"].values.astype(float)
+        nDet = table[f"{role}_n_detections"].values.astype(float)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            fraction = np.where(nDet > 0, drops / nDet, 0.0)
+        observed = status == "observed"
+        rain |= status == "heavy_rain"
+        rain |= (
+            observed
+            & (drops >= settings.minDrops)
+            & (fraction >= settings.minDropFraction)
+        )
+        known |= observed | (status == "heavy_rain")
+    return np.where(known, rain.astype(float), np.nan)

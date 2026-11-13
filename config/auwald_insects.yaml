@@ -60,6 +60,16 @@ insects:
   rain:
     isolationFrames: 2
     isolationDistancePx: 60
+    # rain flag: heavy rain (level 0 skip) in a camera, or in a camera at least minDrops drops that are at least
+    # minDropFraction of its detections. Against the crane gauge (duration > 0; gauge time stamp = end of the
+    # interval, which correlates best), 118 days, intervals observed by a camera: detects 77 % of the 187 intervals
+    # with gauge rain (86 % with >= 60 s rain; most gauge rain here is trace, the heavy rain is skipped in level 0),
+    # and flags 0.57 % (75 of 13,086) of the intervals more than 1 h from gauge rain. 270 more flagged intervals are
+    # within 1 h of gauge rain: VISSS sees the start of the events 20-40 min before the gauge (canopy, gauge
+    # threshold). Drops alone (>= 20) flag 1.1 %, >= 10 drops 4.2 %: the drop count of dry intervals grows with the
+    # number of insects (90 % quantile 5 per interval), hence the fraction.
+    minDrops: 20
+    minDropFraction: 0.1
   # Level 2: tracking within one camera and 10-min file (visssinsects.tracking)
   # round detections are raindrops (in consecutive frames they appear as identical blobs at different
   # positions) and are removed before tracking. Insect detection on rain intervals (20240724-1550,

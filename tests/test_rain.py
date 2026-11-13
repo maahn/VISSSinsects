@@ -64,3 +64,36 @@ def test_isolatedRound():
         }
     )
     assert rain.isolatedRound(ds, config).tolist() == [True, False, False, True, False]
+
+
+def test_rainFlag():
+    import addict
+    import numpy as np
+
+    config = addict.Dict(insects={"rain": {"minDrops": 20, "minDropFraction": 0.1}})
+    table = pd.DataFrame(
+        {
+            # dry; many drops; drops but low share (insects); heavy rain; nothing
+            "leader_status": [
+                "observed",
+                "observed",
+                "observed",
+                "heavy_rain",
+                "missing",
+            ],
+            "leader_n_drops": [2, 30, 30, 0, 0],
+            "leader_n_detections": [100, 40, 1000, 0, 0],
+            "follower_status": [
+                "observed",
+                "no_video",
+                "observed",
+                "observed",
+                "no_video",
+            ],
+            "follower_n_drops": [0, 0, 5, 0, 0],
+            "follower_n_detections": [50, 0, 900, 10, 0],
+        }
+    )
+    flag = rain.rainFlag(table, config)
+    assert flag[:4].tolist() == [0.0, 1.0, 0.0, 1.0]
+    assert np.isnan(flag[4])
