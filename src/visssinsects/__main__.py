@@ -19,7 +19,7 @@ from VISSSlib import tools
 from . import level0, matching, paths, tracking
 from .config import readSettings
 
-COMMANDS = ["detect", "track", "match", "level3"]
+COMMANDS = ["detect", "track", "match", "level3", "quicklook"]
 
 
 def _cameras(config):
@@ -57,13 +57,13 @@ def rainSkipTable(config, day):
     return set(zip(interval[rain], files["camera"].values[rain]))
 
 
-def _detectOne(configFile, outdir, fname):
+def _detectOne(configFile, outdir, fname, force=False):
     from .detection import detectInsects
 
     logger.remove()
     config = _load(configFile, outdir)
     try:
-        detectInsects(fname, config, writeNc=True, skipExisting=True)
+        detectInsects(fname, config, writeNc=True, skipExisting=not force)
     except Exception as e:  # keep the other files going
         print("FAILED", fname, repr(e))
     return fname
@@ -78,7 +78,7 @@ def _load(configFile, outdir):
     return config
 
 
-def runDetect(config, configFile, outdir, case, jobs):
+def runDetect(config, configFile, outdir, case, jobs, force=False):
     """Detect insects in all level 0 videos of a day, skipping heavy rain."""
     jobList = []
     skipped = 0
@@ -94,7 +94,7 @@ def runDetect(config, configFile, outdir, case, jobs):
             jobList.append(fname)
     print(f"{case}: detecting {len(jobList)} videos, {skipped} skipped (heavy rain)")
     Parallel(n_jobs=jobs)(
-        delayed(_detectOne)(configFile, outdir, fname) for fname in jobList
+        delayed(_detectOne)(configFile, outdir, fname, force) for fname in jobList
     )
 
 
@@ -216,13 +216,18 @@ def main(argv=None):
     for case in tools.getCaseRange(args.case, config, endYesterday=False):
         t0 = time.time()
         if args.command == "detect":
-            runDetect(config, args.settings, args.outdir, case, args.jobs)
+            runDetect(config, args.settings, args.outdir, case, args.jobs, args.force)
         elif args.command == "track":
             runTrack(config, args.settings, args.outdir, case, args.jobs, args.force)
         elif args.command == "match":
             runMatch(config, args.settings, args.outdir, case, args.jobs, args.force)
-        else:
+        elif args.command == "level3":
             runLevel3(config, case)
+        else:
+            from .quicklooks import createInsectQuicklook
+
+            fname = createInsectQuicklook(config, case, skipExisting=not args.force)
+            print(f"{case}: quicklook {fname}")
         print(f"{case} {args.command}: {time.time() - t0:.0f} s")
 
 

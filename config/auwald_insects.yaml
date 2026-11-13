@@ -18,6 +18,10 @@ override:
     maxMovingObjects: 5
     applyCanny2Particle: false  # the original skipped the particle Canny filter in practice
     cannyThreshold2: 35
+    # keep the image crop of every detection (VISSSlib default: only sharp ones, blur >= 250), so that
+    # the quicklooks (visssinsects.quicklooks) can show blurry insects too
+    minBlur4picturewrite: 0
+    minSize4picturewrite: 0
     rejectBorderParticles: true  # as in the original code; the paper text claims the opposite (to be decided)
     backSubKW:
       dist2Threshold: 75

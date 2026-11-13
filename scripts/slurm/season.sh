@@ -4,6 +4,8 @@
 #
 #   sbatch scripts/slurm/season.sh                 # whole season (20240611 + 0..120 days)
 #   sbatch --array=82 scripts/slurm/season.sh      # one day (test)
+#   sbatch --export=ALL,STEPS=detect,FORCE=--force scripts/slurm/season.sh  # redo detection only
+#   sbatch --export=ALL,STEPS=quicklook scripts/slurm/season.sh             # quicklooks only
 #
 #SBATCH --job-name=insects
 #SBATCH --partition=pq2
@@ -31,8 +33,8 @@ echo "visssinsects $(git -C $REPO rev-parse --short HEAD)," \
     "VISSSlib $(git -C /home/mmaahn/projectsSrv/VISSSlib/.claude/worktrees/insect-hooks rev-parse --short HEAD)"
 
 cd $REPO
-for STEP in detect track match level3; do
+for STEP in ${STEPS:-detect track match level3 quicklook}; do
     echo "$(date -u) start $STEP"
-    $PYTHON -m visssinsects $STEP $SETTINGS $DAY --jobs $JOBS || echo "$(date -u) FAILED $STEP $DAY"
+    $PYTHON -m visssinsects $STEP $SETTINGS $DAY --jobs $JOBS $FORCE || echo "$(date -u) FAILED $STEP $DAY"
 done
 echo "$(date -u) done $DAY"
