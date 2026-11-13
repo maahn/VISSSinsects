@@ -35,6 +35,14 @@ echo "visssinsects $(git -C $REPO rev-parse --short HEAD)," \
 cd $REPO
 for STEP in ${STEPS:-detect track match level3 quicklook}; do
     echo "$(date -u) start $STEP"
-    $PYTHON -m visssinsects $STEP $SETTINGS $DAY --jobs $JOBS $FORCE || echo "$(date -u) FAILED $STEP $DAY"
+    # retry once (joblib/loky occasionally fails to start its workers), and stop the day if a step
+    # fails twice, so that later steps never run on a mix of old and new files
+    if ! $PYTHON -m visssinsects $STEP $SETTINGS $DAY --jobs $JOBS $FORCE; then
+        echo "$(date -u) retry $STEP $DAY"
+        if ! $PYTHON -m visssinsects $STEP $SETTINGS $DAY --jobs $JOBS $FORCE; then
+            echo "$(date -u) FAILED $STEP $DAY"
+            exit 1
+        fi
+    fi
 done
 echo "$(date -u) done $DAY"
