@@ -274,6 +274,17 @@ subtraction and filters changed since 2024). Differences must be small or explai
   round detections (from level1detect, since a file with only round detections has no track file), and an interval
   status (observed / skipped as heavy rain in L0 / no video). Heavy-rain intervals skipped in L0 must count as observed
   rain, not as a data gap. Rain flag threshold from comparison with the crane gauge after the season run.
+  Done (`rain.intervalRain`, `level3.intervalTable`): all 144 intervals per day, status observed / heavy_rain /
+  no_video / failed / missing. Threshold still open.
+- **Day ownership.** A video started at 23:59:59 lies in the previous day's directory but belongs to the 00:00
+  interval. All steps now select files by interval (`byInterval`), so every file belongs to exactly one day and days
+  can run in parallel (before, detect/track listed by directory and match/level3 by interval -> race, level 3 KeyError
+  on 4 and 27 July).
+- **Season run (3x3, blur >= 0), 2026-11-13, jobs 113057 + 113352:** 121 days, 118 with data (no video 7-9 July),
+  no failures. 395,934 insects, 217,269 with >= 7 frames, 24,235 sharp with >= 7 frames, 23,517 matched; median FWL of
+  sharp >= 7 frames 2.36 mm. Intervals leader/follower: observed 14459/14706, heavy rain 235/319, no video 1887/1555,
+  missing 411/412. 5.1 % of the leader detections in observed intervals are round. Loky semaphore errors on the nodes
+  made 16 days retry detection once (season.sh retry), all succeeded.
 
 ## 5. Decisions (agreed 2026-11-12)
 
