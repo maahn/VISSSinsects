@@ -36,7 +36,7 @@ def readSettings(fname):
 
     insects = settings.get("insects") or {}
     for key, path in (insects.get("ancillary") or {}).items():
-        if not os.path.isabs(path):
+        if isinstance(path, str) and not os.path.isabs(path):
             insects["ancillary"][key] = os.path.join(REPO_ROOT, path)
     # same dict type as the VISSSlib config, so that config.insects.level0... works
     config["insects"] = type(config)(insects)

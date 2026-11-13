@@ -103,7 +103,11 @@ def readWeather(config):
     nor CEST (13:10). The index is therefore file time minus 1 h.
 
     It is not documented whether a time stamp marks the start or the end of its
-    10-min interval; the time stamps are kept as they are.
+    10-min interval. The VISSS raindrop counts (`visssinsects.rain`) correlate best
+    with the gauge rain duration if the time stamp is the end of the interval (Spearman
+    0.178 vs. 0.165 for the start and 0.164 for one interval earlier, 118 days). With
+    ``config.insects.ancillary.weatherStampAtEnd`` the index is therefore moved back
+    by 10 min, so that it marks the start of the interval like the VISSS intervals.
 
     Parameters
     ----------
@@ -142,6 +146,8 @@ def readWeather(config):
         format="%Y-%m-%d %H:%M:%S",
     )
     time = (fileTime - pd.Timedelta(hours=WEATHER_UTC_OFFSET_H)).dt.tz_localize("UTC")
+    if config.insects.ancillary.get("weatherStampAtEnd", False):
+        time = time - pd.Timedelta(minutes=10)
 
     weather = raw[list(WEATHER_COLUMNS)].rename(
         columns={old: new for old, (new, _) in WEATHER_COLUMNS.items()}

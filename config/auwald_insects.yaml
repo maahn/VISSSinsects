@@ -51,6 +51,8 @@ insects:
   ancillary:
     malaise: data/ancillary/data_biomass_17102024.csv
     weather: data/ancillary/180927-upls-31_KranWetter_1731592367_TD.xlsx
+    # the crane time stamps mark the end of the 10-min interval (best match with the VISSS raindrops)
+    weatherStampAtEnd: true
     solarTimes: data/ancillary/2024SolarTimesLeipzig.csv
   # Rain per 10-min interval (visssinsects.rain). Round detections are not only raindrops: round or defocused
   # insects that look round make up 3-6 % of the detections on dry days, so dry intervals with many insects have
@@ -70,6 +72,17 @@ insects:
     # number of insects (90 % quantile 5 per interval), hence the fraction.
     minDrops: 20
     minDropFraction: 0.1
+  # Season analysis (visssinsects.analysis)
+  analysis:
+    # days with a smaller fraction of usable intervals (both cameras observed) get no daily rate
+    minDailyCoverage: 0.5
+    rainEvents:
+      # dry gaps up to this long belong to the same event [min]
+      maxGapMin: 30
+      # events need at least this long without gauge rain before the onset [min]
+      minDryBeforeMin: 60
+      # peak 10-min rain rate limits light/moderate/heavy [mm/h] (AMS glossary: 2.5 and 7.6 mm/h)
+      rateClasses: [2.5, 7.6]
   # Level 2: tracking within one camera and 10-min file (visssinsects.tracking)
   # round detections are raindrops (in consecutive frames they appear as identical blobs at different
   # positions) and are removed before tracking. Insect detection on rain intervals (20240724-1550,
