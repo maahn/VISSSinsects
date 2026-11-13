@@ -253,6 +253,28 @@ subtraction and filters changed since 2024). Differences must be small or explai
   Check consecutive raw frames of one example (mosaic: scratchpad `l23b/mosaics/old_tracks_jump_gt200px.png`).
   If it is an artefact, remove these detections; currently they become two tracks and inflate counts.
 
+## 4f. Quicklooks, erosion, blur and rain (2026-11-13)
+
+- **Quicklooks** (`visssinsects.quicklooks`, `python -m visssinsects quicklook`): per day 60 time tiles with random
+  insects (sharpest leader | follower crop), coloured by level 3 class. To show blurry insects, detection now keeps
+  every crop (`minBlur4picturewrite 0`; VISSSlib default keeps only blur >= 250).
+- **Erosion 8x12 -> 3x3 (decided by Max).** The quicklooks showed cut-off insects. The original final erosion with an
+  8x12 ellipse shrank the masks: legs and wings were cut off, thin sharp insects were often lost completely, the
+  crops (= bounding box) cut through the insects, and Dmax/FWL were too small (20 Aug 21:40 median Dmax 53/80/91 px,
+  FWL 1.2/2.0/2.4 mm for 8x12/3x3/none). The paper text already says 3x3. Comparison masks: scratchpad `erode/cmp_*.png`.
+  Round filter rechecked with 3x3: removes ~80 % of the rain-interval detections, 3.3 % on the dry 20 Aug.
+- **Blur (decided by Max): no blur limit for the counts (blur >= 0).** The original kept all blurry detections on
+  purpose (paper l. 356: larger, less constrained volume). `scripts/blur_vs_rain.py`: raindrops are round at every
+  blur and nearly always 1-frame tracks; blurry insects get rounder with blur (blur < 10 is shapeless) but persist
+  (median 5-12 frames) and move up as often as down (not falling drizzle). So rain is separated by shape + track
+  length (round filter + >= 7 frames), not by blur. The effective volume grows with blur and with insect size.
+  **Paper:** discuss how the counts change with the blur limit (none, 10, 30, 100), with a figure of example images
+  per blur class.
+- **Rain as a product (requested by Max).** Level 3 interval table gets per camera the number of detections and of
+  round detections (from level1detect, since a file with only round detections has no track file), and an interval
+  status (observed / skipped as heavy rain in L0 / no video). Heavy-rain intervals skipped in L0 must count as observed
+  rain, not as a data gap. Rain flag threshold from comparison with the crane gauge after the season run.
+
 ## 5. Decisions (agreed 2026-11-12)
 
 - **Detection.** Port it, then gate on a regression check against the existing `data_level2detect` (counts per interval,
