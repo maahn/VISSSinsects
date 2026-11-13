@@ -318,6 +318,22 @@ counted several times (tracks split after 1 s). So: the diel cycle shows the ful
 and the light attraction discussed; meteorology, Malaise and rain analyses use **daytime** rates
 (`intervalCounts(..., when="day")`), night only as sensitivity.
 
+**Dmax unit bug (fixed 2026-11-13, 381230e).** `calibration.slope` is px/um; level 3 multiplied Dmax and area by it,
+so Dmax was 3.5x too small (median sharp insect 4.0 mm, not 1.2 mm). FWL and body length were right. Body/wing
+lengths above the frame's Dmax (degenerate ellipse fits, up to 18 m) are now ignored. Paper l. 359 "15 px
+(approximately 0.765 mm)" is wrong too: 15 px = 0.88 mm.
+
+**Figures (P5, scripts in figures/, numbers in overleaf/numbers.tex), first results:**
+- diel: night peak 412 h-1 at 23-24 h, daytime max 29 h-1 at 16-17 h; sharp share 22 % day, 9 % night.
+- size-resolved: only the smallest class (< 0.2 mg / < 2 mm) peaks in the afternoon, all larger classes at night
+  (light attraction of larger, mostly nocturnal insects).
+- daytime rate vs daily weather: rho T_mean 0.73, T_max 0.69, RH -0.59, rain hours -0.35, wind 0.07 (n.s.).
+- Malaise (17 weekly samples, daytime): VISSS sharp FWL biomass rho 0.79 (p < 0.001), level3 count 0.33 (p 0.20);
+  night count 0.86 (shared autumn decline). Hourly samples 11-14 June: no relation.
+- blur limits none/10/30/100 keep 100/64/25/11 % of the insects; diel shape unchanged.
+- rain composite: weak, few moderate/heavy events have video after onset (rain videos missing); light rain shows
+  no clear suppression, rates rise around onset.
+
 ## 5. Decisions (agreed 2026-11-12)
 
 - **Detection.** Port it, then gate on a regression check against the existing `data_level2detect` (counts per interval,

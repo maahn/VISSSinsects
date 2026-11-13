@@ -99,7 +99,9 @@ def main():
         ax.text(
             0.04,
             0.96,
-            f"$\\rho$ = {rho:.2f}, p = {p:.3f}\nn = {n}",
+            f"$\\rho$ = {rho:.2f}, "
+            + ("p < 0.001" if p < 0.001 else f"p = {p:.3f}")
+            + f"\nn = {n}",
             transform=ax.transAxes,
             va="top",
         )

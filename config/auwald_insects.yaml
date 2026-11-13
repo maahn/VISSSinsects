@@ -87,12 +87,12 @@ insects:
     figures:
       dielBinHours: 1
       # size-resolved diel cycle (sharp sample): class edges, chosen so that every class holds >= minClassInsects.
-      # Body length above the last edge is not plausible for one insect (merged objects) and is dropped.
+      # (after the Dmax fix: >= 1 mg 2469, >= 5 mm 997 insects; finer upper classes had < 200)
       dielSize:
         binHours: 2
         minClassInsects: 500
-        biomassBinsMg: [0, 0.2, 0.5, 1, 3, 100]
-        bodyLengthBinsMm: [0, 2, 3, 5, 10, 20]
+        biomassBinsMg: [0, 0.2, 0.5, 1, 100]
+        bodyLengthBinsMm: [0, 2, 3, 5, 40]
       meteorology:
         nBins: 8
         minBinCount: 10
