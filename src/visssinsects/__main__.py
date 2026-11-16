@@ -19,7 +19,7 @@ from VISSSlib import tools
 from . import level0, matching, paths, tracking
 from .config import readSettings
 
-COMMANDS = ["detect", "track", "match", "level3", "quicklook"]
+COMMANDS = ["detect", "track", "match", "level3", "quicklook", "grouping"]
 
 
 def _cameras(config):
@@ -240,6 +240,11 @@ def main(argv=None):
             runMatch(config, args.settings, args.outdir, case, args.jobs, args.force)
         elif args.command == "level3":
             runLevel3(config, case)
+        elif args.command == "grouping":
+            from .quicklooks_grouping import createGroupingQuicklook
+
+            fname = createGroupingQuicklook(config, case, skipExisting=not args.force)
+            print(f"{case}: grouping quicklook {fname}")
         else:
             from .quicklooks import createInsectQuicklook
 

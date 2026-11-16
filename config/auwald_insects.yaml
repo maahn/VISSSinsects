@@ -150,6 +150,17 @@ insects:
     enabled: true
     minAspectRatio: 0.75  # cv2.fitEllipseDirect
     maxComplexity: 1.15  # perimeter / perimeter of the area-equivalent circle
+  # quality-check images (python -m visssinsects quicklook / grouping)
+  quicklooks:
+    # visssinsects.quicklooks_grouping: tracks of a sample of insects to check the grouping of detections
+    grouping:
+      nInsects: 30          # insects per day, split evenly over the level 3 classes
+      seed: 0
+      nCrops: 14            # crops per camera, spread evenly over the track (+ 2 around the largest gap)
+      cropHeightPx: 70      # larger crops are shrunk
+      contextSeconds: 1.0   # other detections this long before/after the insect are shown in grey (= maxFrameGap)
+      gapMarkFrames: 10     # red separator between consecutive crops at least this many frames apart
+      dpi: 110
   tracking:
     # detections at most this many frames (1/fps) apart can belong to one track. 140 frames = 1 s. With 5 frames
     # (36 ms) flickering and defocused insects are split. The time gaps between consecutive detections have no

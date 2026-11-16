@@ -1,11 +1,12 @@
 #!/bin/bash
 # Process the Auwald insect season, one array task per day:
-# detect -> track -> match -> level3.
+# detect -> track -> match -> level3 -> quicklook -> grouping.
 #
 #   sbatch scripts/slurm/season.sh                 # whole season (20240611 + 0..120 days)
 #   sbatch --array=82 scripts/slurm/season.sh      # one day (test)
 #   sbatch --export=ALL,STEPS=detect,FORCE=--force scripts/slurm/season.sh  # redo detection only
 #   sbatch --export=ALL,STEPS=quicklook scripts/slurm/season.sh             # quicklooks only
+#   sbatch --export=ALL,STEPS=grouping scripts/slurm/season.sh              # grouping quicklooks only
 #
 #SBATCH --job-name=insects
 #SBATCH --partition=pq2
@@ -33,7 +34,7 @@ echo "visssinsects $(git -C $REPO rev-parse --short HEAD)," \
     "VISSSlib $(git -C /home/mmaahn/projectsSrv/VISSSlib/.claude/worktrees/insect-hooks rev-parse --short HEAD)"
 
 cd $REPO
-for STEP in ${STEPS:-detect track match level3 quicklook}; do
+for STEP in ${STEPS:-detect track match level3 quicklook grouping}; do
     echo "$(date -u) start $STEP"
     # retry once (joblib/loky occasionally fails to start its workers), and stop the day if a step
     # fails twice, so that later steps never run on a mix of old and new files

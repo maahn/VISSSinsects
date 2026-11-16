@@ -56,9 +56,22 @@ def _imageArchive(trackFile, config):
     return found[0] if found else None
 
 
-def bestDetections(config, day, role):
+DETECTION_COLUMNS = [
+    "track_global",
+    "segment",
+    "pid",
+    "capture_time",
+    "x",
+    "y",
+    "blur",
+    "Dmax",
+    "archive",
+]
+
+
+def dayDetections(config, day, role):
     """
-    Sharpest detection of every track of one camera and day.
+    All tracked detections of one camera and day.
 
     Parameters
     ----------
@@ -72,20 +85,29 @@ def bestDetections(config, day, role):
     Returns
     -------
     pandas.DataFrame
-        Index ``track_global``; columns ``pid``, ``blur``, ``Dmax`` and ``archive``
-        (imagesL1detect file name or None).
+        Columns `DETECTION_COLUMNS`: global track id, ``segment`` (file stamp and
+        track number inside the file, i.e. the piece of a track before stitching),
+        ``pid``, ``capture_time``, centroid ``x``/``y`` [px], ``blur``, ``Dmax`` [px]
+        and ``archive`` (imagesL1detect file name or None).
     """
     tab = paths.listIntervalFiles(
         config, "level2track", config[role], day, byInterval=True
     )
     rows = []
     for fname in tab["fname"]:
+        stamp = os.path.basename(fname).split("_")[-1].replace(".nc", "")
         with xr.open_dataset(fname) as ds:
             names = dict(zip(ds["track"].values.tolist(), ds["track_global"].values))
+            trackId = ds["track_id"].values
+            position = ds["position_centroid"].values
             det = pd.DataFrame(
                 {
-                    "track_global": [names[t] for t in ds["track_id"].values],
+                    "track_global": [names[t] for t in trackId],
+                    "segment": [f"{stamp}_{t}" for t in trackId],
                     "pid": ds["pid"].values,
+                    "capture_time": ds["capture_time"].values,
+                    "x": position[:, 0],
+                    "y": position[:, 1],
                     "blur": ds["blur"].values,
                     "Dmax": ds["Dmax"].values,
                 }
@@ -93,8 +115,34 @@ def bestDetections(config, day, role):
         det["archive"] = _imageArchive(fname, config)
         rows.append(det)
     if len(rows) == 0:
-        return pd.DataFrame(columns=["pid", "blur", "Dmax", "archive"])
-    det = pd.concat(rows, ignore_index=True)
+        return pd.DataFrame(columns=DETECTION_COLUMNS)
+    return pd.concat(rows, ignore_index=True)[DETECTION_COLUMNS]
+
+
+def bestDetections(config, day, role, detections=None):
+    """
+    Sharpest detection of every track of one camera and day.
+
+    Parameters
+    ----------
+    config : addict.Dict
+        Settings.
+    day : str
+        Day as YYYYMMDD.
+    role : str
+        ``leader`` or ``follower``.
+    detections : pandas.DataFrame, optional
+        Output of `dayDetections` (read if not given).
+
+    Returns
+    -------
+    pandas.DataFrame
+        Index ``track_global``; columns ``pid``, ``blur``, ``Dmax`` and ``archive``
+        (imagesL1detect file name or None).
+    """
+    if detections is None:
+        detections = dayDetections(config, day, role)
+    det = detections[["track_global", "pid", "blur", "Dmax", "archive"]]
     det = det.sort_values(["blur", "Dmax"], ascending=False)
     return det.drop_duplicates("track_global").set_index("track_global")
 
