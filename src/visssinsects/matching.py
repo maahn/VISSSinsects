@@ -38,9 +38,38 @@ _MATCH_VARIABLES = [
 ]
 
 
-def resolveTrackPairs(leaderTrack, followerTrack, score, minMatchedFrames):
+def trackSpans(dat):
+    """First and last capture time of every track of a level2track dataset."""
+    times = pd.Series(dat["capture_time"].values).groupby(dat["track_id"].values)
+    return {
+        int(t): (s, e) for t, s, e in zip(times.min().index, times.min(), times.max())
+    }
+
+
+def _overlaps(span, tracks, track):
+    """True if ``track`` overlaps in time with any of ``tracks`` (spans: start, end)."""
+    s, e = span[track]
+    return any(span[t][0] <= e and s <= span[t][1] for t in tracks)
+
+
+def resolveTrackPairs(
+    leaderTrack,
+    followerTrack,
+    score,
+    minMatchedFrames,
+    spans=None,
+    minMatchedFramesJoin=None,
+):
     """
     Decide which leader and follower tracks are the same insect.
+
+    First every track gets at most one partner, the pairs of tracks with the most
+    shared detection pairs first. Then, if ``spans`` is given, a remaining pair of
+    tracks with at least ``minMatchedFramesJoin`` shared pairs whose one track already
+    belongs to an insect joins the other track to that insect, if it does not overlap
+    in time with the tracks of the insect in its camera: an insect that leaves the
+    image of one camera and comes back is one track in the other camera but several
+    in this one.
 
     Parameters
     ----------
@@ -51,13 +80,18 @@ def resolveTrackPairs(leaderTrack, followerTrack, score, minMatchedFrames):
         Match score of every detection pair (used to break ties).
     minMatchedFrames : int
         Minimum number of shared detection pairs of two tracks.
+    spans : dict, optional
+        ``{"leader": {track: (start, end)}, "follower": {...}}``; without it no
+        tracks are joined.
+    minMatchedFramesJoin : int, optional
+        Minimum number of shared pairs to join a track to an insect (default:
+        ``minMatchedFrames``).
 
     Returns
     -------
     pandas.DataFrame
-        One row per insect seen by both cameras, with ``leader_track``,
-        ``follower_track`` and ``n_pairs``. Every track appears at most once; the
-        tracks with the most shared pairs are assigned first.
+        One row per link of a leader and a follower track, with ``leader_track``,
+        ``follower_track`` and ``n_pairs``. Links that share a track are one insect.
     """
     pairs = pd.DataFrame(
         {
@@ -86,6 +120,28 @@ def resolveTrackPairs(leaderTrack, followerTrack, score, minMatchedFrames):
         usedLeader.add(row.leader_track)
         usedFollower.add(row.follower_track)
         keep.append(row)
+    if spans is not None:
+        if minMatchedFramesJoin is None:
+            minMatchedFramesJoin = minMatchedFrames
+        # insect of every assigned track and the tracks of every insect
+        owner = {}
+        members = {}
+        for k, r in enumerate(keep):
+            owner[("leader", r.leader_track)] = k
+            owner[("follower", r.follower_track)] = k
+            members[k] = {"leader": {r.leader_track}, "follower": {r.follower_track}}
+        for row in counts[counts["n_pairs"] >= minMatchedFramesJoin].itertuples():
+            l, f = ("leader", row.leader_track), ("follower", row.follower_track)
+            if (l in owner) == (f in owner):
+                continue  # both new (not linked above) or both taken
+            new, old = (l, f) if f in owner else (f, l)
+            k = owner[old]
+            role, track = new
+            if _overlaps(spans[role], members[k][role], track):
+                continue
+            owner[new] = k
+            members[k][role].add(track)
+            keep.append(row)
     result = pd.DataFrame(
         [(r.leader_track, r.follower_track, r.n_pairs) for r in keep], columns=columns
     )
@@ -344,11 +400,17 @@ def matchFile(
         pairs, offset, estimated = matchDetections(
             data["leader"], data["follower"], config, interval, fallbackOffset
         )
+    settings = config.insects.matching
+    spans = None
+    if settings.get("joinTrackPieces", False) and len(pairs):
+        spans = {role: trackSpans(dat) for role, dat in data.items()}
     matchedTracks = resolveTrackPairs(
         pairs["leader_track"],
         pairs["follower_track"],
         pairs["score"],
-        config.insects.matching.minMatchedFrames,
+        settings.minMatchedFrames,
+        spans=spans,
+        minMatchedFramesJoin=settings.get("minMatchedFramesJoin"),
     )
     insects = buildInsects(tracks["leader"], tracks["follower"], matchedTracks)
 

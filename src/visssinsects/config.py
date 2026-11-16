@@ -41,6 +41,12 @@ def readSettings(fname):
     # same dict type as the VISSSlib config, so that config.insects.level0... works
     config["insects"] = type(config)(insects)
     config["insectSettingsFile"] = os.path.abspath(fname)
+    if (insects.get("rotation") or {}).get("use", False):
+        from .rotation import readEstimates
+
+        # daily camera alignment estimated from the insects (visssinsects.rotation)
+        for time, est in readEstimates(config).items():
+            config["rotate"][time] = type(config)(est)
     return config
 
 

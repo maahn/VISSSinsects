@@ -206,9 +206,30 @@ insects:
     # join tracks over the boundaries of the 10-min files (same cost, same maxFrameGap)
     stitchFiles: true
   # Level 2.5: matching of leader and follower tracks (visssinsects.matching)
+  # daily camera alignment (config.rotate) fitted to the insects (visssinsects.rotation, command `rotation`).
+  # The site file has estimates of 11 and 14 June only. After the data gap of 7-9 July the vertical position of
+  # the insects in both cameras was off by ~11 px (matching width sigma.Z = 2.5 px), and the offset kept drifting
+  # (raw image-row difference of matched insects 55 px in June, 20-30 px in September), so that from July on
+  # ~40 % of the sharp single-camera insects had a partner in the other camera (scripts/single_camera_check.py).
+  rotation:
+    use: true              # add the daily estimates to config.rotate when reading the settings
+    sigmaZSchedule: [15, 6, 2.5]   # matching width in z [px] of the successive fits (wide first: large drifts)
+    priorErr: {camera_phi: 0.1, camera_theta: 0.1, camera_Ofz: 50}   # a priori uncertainty (rad, px)
+    obsSigmaPx: 2.5        # uncertainty of the leader z of a pair [px] (= sigma.Z of the matching)
+    nSamples: 1000         # pairs per fit (random, ...)
+    maxPairsPerTrack: 5    # ... at most this many per track pair, so that long tracks do not dominate
+    minPairs: 30           # fewer pairs: no estimate, the previous day's is used
+    maxResidualSpreadPx: 5 # robust spread of the z residual of the final fit above this: not accepted
   matching:
     # a leader and a follower track are one insect if they share at least this many matched detection pairs
     minMatchedFrames: 1
+    # an insect that leaves the image of one camera and comes back is one track in the other camera but several in
+    # this one; with strictly one-to-one matching only one piece was matched and the others counted as extra insects
+    # (16 June: 1.2 % of the single-camera insects with >= 7 frames, 1,125 sharp insects in the season). A further
+    # track joins an insect if it shares this many pairs with one of its tracks and does not overlap in time with
+    # the insect's tracks in its own camera (one shared frame can be another insect at the same height).
+    joinTrackPieces: true
+    minMatchedFramesJoin: 2
     # capture_id offset between the cameras: detections of the two cameras closer than searchSeconds are candidate
     # pairs; the id difference with the most geometrically consistent pairs wins if it has at least minSamplesOffset
     # pairs and minRatioOffset times as many as the runner-up (the time stamps of the cameras are only good to ~1 frame)

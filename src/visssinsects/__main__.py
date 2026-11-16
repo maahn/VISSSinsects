@@ -19,7 +19,15 @@ from VISSSlib import tools
 from . import level0, matching, paths, tracking
 from .config import readSettings
 
-COMMANDS = ["detect", "track", "match", "level3", "quicklook", "grouping"]
+COMMANDS = [
+    "detect",
+    "track",
+    "rotation",
+    "match",
+    "level3",
+    "quicklook",
+    "grouping",
+]
 
 
 def _cameras(config):
@@ -236,6 +244,11 @@ def main(argv=None):
             runDetect(config, args.settings, args.outdir, case, args.jobs, args.force)
         elif args.command == "track":
             runTrack(config, args.settings, args.outdir, case, args.jobs, args.force)
+        elif args.command == "rotation":
+            from .rotation import writeEstimate
+
+            logger.remove()
+            print(f"{case}: rotation {writeEstimate(config, case, not args.force)}")
         elif args.command == "match":
             runMatch(config, args.settings, args.outdir, case, args.jobs, args.force)
         elif args.command == "level3":

@@ -52,6 +52,31 @@ def test_resolve_track_pairs_min_frames_and_empty():
     assert len(matching.resolveTrackPairs([], [], [], 1)) == 0
 
 
+def test_resolve_track_pairs_joins_sequential_pieces():
+    # follower track 0 is seen while the leader has tracks 0 and 1 one after the other
+    # (insect left the leader image and came back), and leader track 2 at the same
+    # time as track 0 (another insect)
+    leader = [0] * 5 + [1] * 3 + [2] * 3
+    follower = [0] * 11
+    spans = {
+        "leader": {0: (0, 10), 1: (15, 20), 2: (5, 12)},
+        "follower": {0: (0, 20)},
+    }
+    res = matching.resolveTrackPairs(
+        leader, follower, np.ones(11), 1, spans=spans, minMatchedFramesJoin=2
+    )
+    assert sorted(res["leader_track"]) == [0, 1]
+    assert set(res["follower_track"]) == {0}
+    # one shared pair is not enough to join
+    res = matching.resolveTrackPairs(
+        [0] * 5 + [1], [0] * 6, np.ones(6), 1, spans=spans, minMatchedFramesJoin=2
+    )
+    assert res["leader_track"].tolist() == [0]
+    # without spans: one to one as before
+    res = matching.resolveTrackPairs(leader, follower, np.ones(11), 1)
+    assert res["leader_track"].tolist() == [0]
+
+
 def test_build_insects_counts_each_insect_once():
     matched = pd.DataFrame({"leader_track": [0], "follower_track": [1], "n_pairs": [4]})
     insects = matching.buildInsects([0, 2], [1, 3, 4], matched)
