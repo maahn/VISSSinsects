@@ -372,3 +372,28 @@ q90 agrees best between leader and follower (median deviation 17 vs 21 % for the
 bias of the max (+22 vs +48 %) and the FWL close to Dmax (0.1 vs 5.2 %). `level3.lengthQuantile: 0.9` for FWL and
 body length. Effect: median FWL of sharp insects 2.2 -> 1.8 mm, dry mass 0.41 -> 0.28 mg; weekly Malaise rho of
 the daytime dry mass 0.79 -> 0.70 (p = 0.002; not used for the choice). Open: a geometric check of the FWL line.
+
+## 4i. FWL line check, grouping quicklook, camera alignment (2026-11-13 to 2026-11-16)
+
+- **FWL line check** (`bodywing.checkFWLLine`, `insects.detection.fwlLineCheck`): line on the insect, starting at
+  the body, ending in a wing >= 3 px wide. On 842 matched sharp insects (12 days) it keeps 16 % instead of 61 % of
+  the frames and lowers the leader/follower agreement (rho 0.72 -> 0.58). The wing mask is mostly legs, antennae and
+  blur halo, so the check is implemented but disabled. FWL/dry mass remain weak measures.
+- **Grouping quicklook** (`quicklooks_grouping.py`, command `grouping`): flight paths per camera coloured by track
+  segment with other detections within 1 s in grey, and crop strips along the track; 30 class-balanced insects/day.
+- **Missed matches** (`scripts/single_camera_check.py`): single-camera insects with an insect in the other camera
+  in the same frames at a consistent image row. Sharp single-camera insects with such a partner: 1 % in June, 41 %
+  in July, 37 % in Aug/Sep. Cause 1: `config.rotate` had June estimates only; the cameras moved during the 7-9 July
+  gap (z off by ~11 px, matching sigma 2.5 px; frame offset estimates flipping between -1 and +1, whole evenings
+  without matching) and drifted afterwards. Cause 2: one-to-one matching left pieces of insects that leave and
+  re-enter one camera's image as extra insects.
+- **Fix**: `rotation.py` fits phi, theta and Ofz per day with `VISSSlib.matching.retrieveRotation` (matching width
+  15 -> 6 -> 2.5 px); estimates in `insects_v2/rotation/`, added to `config.rotate` by `readSettings`. Ofz 57-60 px in
+  June, 47 after the gap, 36 in September. Days with too few pairs use the previous day's estimate (refit one after
+  the other). `resolveTrackPairs` joins a further track that shares >= 2 pairs with the insect's track in the other
+  camera and does not overlap in time with the insect's tracks in its own camera.
+- **Effect** (first pass): insects 395,934 -> 385,805; >= 7 frames 217,269 -> 210,746; sharp 24,235 -> 20,155;
+  matched 23,517 -> 30,556; sharp insects matched in Jul/Aug/Sep 46/38/35 % -> 79/67/68 %. Remaining sharp
+  single-camera insects with a partner: 1-2 % Jun-Aug, 7 % Sep, 35 % Oct (34 insects); 90 of 121 days have an own
+  alignment estimate. Paper numbers: Malaise dry-mass rho 0.70 -> 0.80, matched share of sharp insects 49 -> 75 %,
+  smallest dry-mass class peaks at 15 h again (like the smallest body-length class).

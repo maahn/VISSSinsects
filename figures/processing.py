@@ -38,6 +38,18 @@ def main():
     m["procMinBlur"] = c.fmt(ins.level3.minBlur)
     m["procMaxFWL"] = c.fmt(ins.level3.maxFWL)
     m["procLengthQuantilePercent"] = c.fmt(100 * ins.level3.get("lengthQuantile", 1.0))
+    m["procMinMatchedFramesJoin"] = c.fmt(ins.matching.minMatchedFramesJoin)
+
+    # daily camera alignment (visssinsects.rotation)
+    from visssinsects import rotation
+
+    est = rotation.readEstimates(config)
+    ofz = {t[:8]: e["transformation"]["camera_Ofz"] for t, e in est.items()}
+    days = sorted(ofz)
+    m["rotNDays"] = c.fmt(len(days))
+    m["rotOfzJune"] = c.fmt(np.median([ofz[d] for d in days if d < "20240707"]))
+    m["rotOfzJuly"] = c.fmt(np.median([ofz[d] for d in days if "20240710" <= d < "20240717"]))
+    m["rotOfzSep"] = c.fmt(np.median([ofz[d] for d in days if d >= "20240901"]))
     m["procDropFrames"] = c.fmt(ins.rain.isolationFrames)
     m["procDropDistancePx"] = c.fmt(ins.rain.isolationDistancePx)
     m["procRainMinDrops"] = c.fmt(ins.rain.minDrops)
