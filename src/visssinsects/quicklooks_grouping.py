@@ -278,7 +278,7 @@ def _stripPanel(ax, strip, role):
     ax.set_xlim(0, max(image.shape[1], 1))
 
 
-def createGroupingQuicklook(config, day, skipExisting=True):
+def createGroupingQuicklook(config, day, skipExisting=True, insectIds=None, fOut=None):
     """
     Grouping quicklook of one day (see module docstring).
 
@@ -290,13 +290,18 @@ def createGroupingQuicklook(config, day, skipExisting=True):
         Day as YYYYMMDD.
     skipExisting : bool, optional
         Do nothing if the quicklook exists.
+    insectIds : list of str, optional
+        Show these insects (of this day) instead of a random sample.
+    fOut : str, optional
+        Output file (default: `quicklookFile`).
 
     Returns
     -------
     str or None
         File name, None if skipped.
     """
-    fOut = quicklookFile(config, day)
+    if fOut is None:
+        fOut = quicklookFile(config, day)
     if skipExisting and os.path.isfile(fOut):
         return None
     settings = config.insects.quicklooks.grouping
@@ -314,7 +319,11 @@ def createGroupingQuicklook(config, day, skipExisting=True):
         plt.close(fig)
         return fOut
 
-    sample = sampleInsects(insects, settings.nInsects, settings.get("seed", 0))
+    if insectIds is None:
+        sample = sampleInsects(insects, settings.nInsects, settings.get("seed", 0))
+    else:
+        sample = insects[insects["insect_id"].isin(insectIds)]
+        sample = sample.assign(**{"class": insectClass(sample)})
     det = {role: dayDetections(config, day, role) for role in ROLES}
     context = pd.Timedelta(seconds=settings.contextSeconds)
 
