@@ -32,6 +32,22 @@ if [ "${ROTATION:-yes}" != "no" ]; then
     for ((i = 0; i < NDAYS; i++)); do date -u -d "$START + $i days" +%Y%m%d; done \
         | xargs -P $JOBS -I{} sh -c "$PYTHON -m visssinsects rotation $SETTINGS {} --force 2>/dev/null \
             || echo FAILED rotation {}"
+    # rejected days (too few pairs for the wide first step) once more, one after the other, so that
+    # each starts from the estimate of the previous day (the parallel run used older priors)
+    REJECTED=$($PYTHON - "$SETTINGS" <<'EOF'
+import glob, sys, yaml
+from visssinsects.config import readSettings
+from visssinsects.rotation import rotationDir
+for f in sorted(glob.glob(f"{rotationDir(readSettings(sys.argv[1]))}/rotation_*.yaml")):
+    est = yaml.safe_load(open(f))
+    if not est.get("accepted", False):
+        print(str(est["time"])[:8])
+EOF
+)
+    echo "$(date -u) refit of the rejected days:" $REJECTED
+    for DAY in $REJECTED; do
+        $PYTHON -m visssinsects rotation $SETTINGS $DAY --force 2>/dev/null || echo "FAILED rotation $DAY"
+    done
 fi
 for ((i = 0; i < NDAYS; i++)); do
     DAY=$(date -u -d "$START + $i days" +%Y%m%d)
