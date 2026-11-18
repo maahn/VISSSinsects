@@ -44,6 +44,7 @@ for f in sorted(glob.glob(f"{rotationDir(readSettings(sys.argv[1]))}/rotation_*.
         print(str(est["time"])[:8])
 EOF
 )
+    REJECTED=$(echo "$REJECTED" | grep -E '^[0-9]{8}$')
     echo "$(date -u) refit of the rejected days:" $REJECTED
     for DAY in $REJECTED; do
         $PYTHON -m visssinsects rotation $SETTINGS $DAY --force 2>/dev/null || echo "FAILED rotation $DAY"
