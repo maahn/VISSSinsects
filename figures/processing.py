@@ -48,7 +48,9 @@ def main():
     days = sorted(ofz)
     m["rotNDays"] = c.fmt(len(days))
     m["rotOfzJune"] = c.fmt(np.median([ofz[d] for d in days if d < "20240707"]))
-    m["rotOfzJuly"] = c.fmt(np.median([ofz[d] for d in days if "20240710" <= d < "20240717"]))
+    m["rotOfzJuly"] = c.fmt(
+        np.median([ofz[d] for d in days if "20240710" <= d < "20240717"])
+    )
     m["rotOfzSep"] = c.fmt(np.median([ofz[d] for d in days if d >= "20240901"]))
     m["procDropFrames"] = c.fmt(ins.rain.isolationFrames)
     m["procDropDistancePx"] = c.fmt(ins.rain.isolationDistancePx)
@@ -80,6 +82,29 @@ def main():
     m["procNDetections"] = c.fmt(nDet)
     m["procRoundPercent"] = c.fmt(100 * nRound / nDet, 1)
     m["procNDrops"] = c.fmt(nDrops)
+
+    # level 0 screening and rain flag against the rain gauge
+    from visssinsects import analysis
+
+    scr = analysis.screeningStatistics(intervals, config)
+    m["procLzeroSkippedPercent"] = c.fmt(100 * scr["skipped_fraction"], 1)
+    m["procLzeroParticlePercent"] = c.fmt(100 * scr["particle_fraction"])
+    m["procLzeroRainHeavyPercent"] = c.fmt(100 * scr["skipped_rain_heavy"])
+    m["procLzeroRainLightPercent"] = c.fmt(100 * scr["skipped_rain_light"])
+    m["procLzeroDryPercent"] = c.fmt(100 * scr["skipped_dry"], 1)
+    m["procLzeroDryFarPercent"] = c.fmt(100 * scr["skipped_dry_far"], 1)
+    flag = analysis.rainFlagStatistics(intervals)
+    m["procRainFlagHitPercent"] = c.fmt(100 * flag["hit_rate"])
+    m["procRainFlagHitLongPercent"] = c.fmt(100 * flag["hit_rate_long"])
+    m["procRainFlagFarPercent"] = c.fmt(100 * flag["false_alarm_far"], 1)
+    hr = (intervals["leader_status"] == "heavy_rain") | (
+        intervals["follower_status"] == "heavy_rain"
+    )
+    m["procHeavyRainIntervals"] = c.fmt(hr.sum())
+    m["procHeavyRainPercent"] = c.fmt(100 * hr.mean())
+    other = ~usable & ~hr
+    m["procOtherGapIntervals"] = c.fmt(other.sum())
+    m["procOtherGapPercent"] = c.fmt(100 * other.mean(), 1)
 
     # rain flag
     rain = intervals["rain"]

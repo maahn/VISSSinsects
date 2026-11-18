@@ -1,10 +1,19 @@
 """Tests for the season analysis with synthetic intervals and insects."""
 
+import os
+
 import addict
 import numpy as np
 import pandas as pd
+import pytest
 
 from visssinsects import analysis
+from visssinsects.config import REPO_ROOT, readSettings
+
+
+@pytest.fixture(scope="module")
+def config():
+    return readSettings(os.path.join(REPO_ROOT, "config", "auwald_insects.yaml"))
 
 
 def _intervals(start="2024-07-01", periods=144 * 2):
@@ -208,3 +217,38 @@ def test_dailyTable_when_coverage():
     daily = analysis.dailyTable(counts, iv, minCoverage=0.4)
     assert np.isclose(daily["coverage"].iloc[0], 36 / 144)
     assert np.isnan(daily["n_per_h"].iloc[0])
+
+
+def test_hoursFromGaugeRain():
+    iv = _intervals(periods=12)
+    iv.iloc[5, iv.columns.get_loc("precipitation_duration_s")] = 120.0
+    hours = analysis.hoursFromGaugeRain(iv)
+    assert hours.iloc[5] == 0
+    assert np.isclose(hours.iloc[2], 0.5)
+    assert np.isclose(hours.iloc[11], 1.0)
+    assert np.isinf(analysis.hoursFromGaugeRain(_intervals(periods=3))).all()
+
+
+def test_screening_and_rainFlag_statistics(config):
+    iv = _intervals(periods=144)
+    s = config.insects.level0
+    for role in ("leader", "follower"):
+        iv[f"{role}_l0_n_particles"] = 100.0
+        iv[f"{role}_l0_fraction_round"] = 0.1
+    rainy = iv.index[60:66]
+    iv.loc[rainy, "precipitation_duration_s"] = 600.0
+    iv.loc[rainy, "precipitation_mm"] = 0.5
+    iv.loc[rainy, "leader_l0_n_particles"] = s.rainMinParticles + 1.0
+    iv.loc[rainy, "leader_l0_fraction_round"] = s.rainMinFractionRound + 0.1
+    out = analysis.screeningStatistics(iv, config)
+    assert out["n_files"] == 288
+    assert np.isclose(out["skipped_fraction"], 6 / 288)
+    assert np.isclose(out["skipped_rain_heavy"], 0.5)  # leader only
+    assert out["skipped_dry"] == 0
+    iv["rain"] = 0.0
+    iv.loc[rainy[:3], "rain"] = 1.0
+    iv.loc[iv.index[0], "rain"] = 1.0  # far from rain: false alarm
+    flag = analysis.rainFlagStatistics(iv)
+    assert np.isclose(flag["hit_rate"], 0.5)
+    assert flag["n_rain"] == 6
+    assert np.isclose(flag["false_alarm_far"], 1 / flag["n_far"])

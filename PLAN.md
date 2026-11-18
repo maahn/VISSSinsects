@@ -397,3 +397,24 @@ the daytime dry mass 0.79 -> 0.70 (p = 0.002; not used for the choice). Open: a 
   single-camera insects with a partner: 1-2 % Jun-Aug, 7 % Sep, 35 % Oct (34 insects); 90 of 121 days have an own
   alignment estimate. Paper numbers: Malaise dry-mass rho 0.70 -> 0.80, matched share of sharp insects 49 -> 75 %,
   smallest dry-mass class peaks at 15 h again (like the smallest body-length class).
+
+## 4j. Recovered videos (2026-11-17/18)
+
+- The 3,442 camera files without video (4b "missing raw video") were recovered into the level 0 tree. Their standard
+  visss_1.2 level1detect files were `.broken.txt` placeholders ("movie files of other threads not found"), written
+  when the videos were missing (Aug 2026). The placeholders were archived
+  (`insects_v2/eval_videos/broken_placeholders/level1detect_broken.tar`), the standard detection rerun
+  (`scripts/slurm/standard_detect.sh`, VISSSlib main), then insect detection (new videos only), tracking, alignment,
+  matching, level 3 and quicklooks for the whole season. Old level 3 and rotation in `insects_v2/eval_videos/before/`.
+- Effect: usable 2,400 -> 2,569 h (85 -> 91 %), no `no_video` intervals left. Insects (>= 7 frames) 210,746 ->
+  323,963, sharp 20,155 -> 29,154, matched share of sharp 75 -> 79 %. The recovered files were mostly insect-rich
+  nights (night hours 848 -> 1,010, night/day ratio 11.1 -> 15.9, night share 86 -> 91 %) and rain. Daytime
+  results nearly unchanged (day rate 18.1 -> 18.3/h, Malaise dry-mass rho 0.80). Nocturnal rates now weakly related
+  to rain duration (rho -0.26, p = 0.005). Smallest dry-mass class: night values (1.8x) slightly above the 15 h
+  afternoon peak (1.5x).
+- Level 0 screening with all rain files: skips 6.9 % of the files (was 2.1 %), 98 % of files with >= 0.2 mm/10 min but
+  also 73 % with < 0.1 mm; 7 % of the intervals are skipped heavy rain, not usable. The rain composite therefore
+  hardly changed. Open: process the rain intervals (raise the level 0 thresholds or switch the screening off) to
+  study the response to rain.
+- Screening and rain-flag statistics are now computed (`analysis.screeningStatistics`, `rainFlagStatistics`) and
+  written as macros by `figures/processing.py`. `rematch.sh` refits rejected alignment days one after the other.

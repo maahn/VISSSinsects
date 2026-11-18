@@ -4,9 +4,9 @@ Season analysis of the level 3 insects.
 All statistics are normalised by the time the instrument observed: an interval is
 usable if both cameras observed it (``leader_observed`` and ``follower_observed``),
 because an insect counts once whichever camera saw it and the observation volume is
-that of both cameras. Intervals without video are a data gap; they cluster in rain
-(poor cellular connection, large rain files), so rain statistics use the crane gauge
-and keep the gaps as missing values.
+that of both cameras. Intervals skipped by the level 0 heavy-rain screening have no
+insect detection and are not usable either; they cluster in rain, so rain statistics
+use the crane gauge and keep these intervals as missing values.
 
 Times are UTC (time-zone naive) unless the name says otherwise; the diel cycle uses
 local mean solar time (`visssinsects.ancillary.localSolarTime`).
@@ -612,3 +612,122 @@ def gapStatistics(intervals):
     out["gap_fraction"] = out["n_gap"] / out["n"]
     out["gap_share"] = out["n_gap"] / out["n_gap"].sum()
     return out
+
+
+def hoursFromGaugeRain(intervals):
+    """
+    Time from each interval to the nearest interval with gauge rain.
+
+    Parameters
+    ----------
+    intervals : pandas.DataFrame
+        `loadSeason` (``precipitation_duration_s``).
+
+    Returns
+    -------
+    pandas.Series
+        Hours to the closest interval with rain before or after (0 for intervals with
+        rain, infinite if the gauge never reported rain).
+    """
+    wet = intervals["precipitation_duration_s"] > 0
+    times = pd.Series(intervals.index.where(wet), index=intervals.index)
+    before = (intervals.index - pd.DatetimeIndex(times.ffill())).total_seconds()
+    after = (pd.DatetimeIndex(times.bfill()) - intervals.index).total_seconds()
+    hours = np.fmin(np.asarray(before, float), np.asarray(after, float)) / 3600
+    return pd.Series(np.nan_to_num(hours, nan=np.inf), index=intervals.index)
+
+
+def screeningStatistics(intervals, config, farHours=1.0):
+    """
+    Level 0 heavy-rain screening of the camera files compared with the rain gauge.
+
+    Every camera and interval with level 0 statistics counts as one file; a file is
+    skipped by `visssinsects.level0.isHeavyRain`.
+
+    Parameters
+    ----------
+    intervals : pandas.DataFrame
+        `loadSeason` (``{role}_l0_n_particles``, ``{role}_l0_fraction_round`` and the
+        gauge columns ``precipitation_mm`` and ``precipitation_duration_s``).
+    config : addict.Dict
+        Settings (``config.insects.level0``).
+    farHours : float, optional
+        Dry files further than this from any gauge rain count as ``far`` from rain.
+
+    Returns
+    -------
+    dict
+        ``n_files``, ``skipped_fraction`` (of all files), ``particle_fraction`` (share
+        of all standard-detection particles in skipped files), ``skipped_rain_light``
+        (gauge rain below 0.1 mm per 10 min), ``skipped_rain_heavy`` (at least
+        0.2 mm per 10 min), ``skipped_dry`` (no gauge rain) and ``skipped_dry_far``
+        (no gauge rain within ``farHours``): fractions of the files of each class
+        that were skipped.
+    """
+    from .level0 import isHeavyRain
+
+    far = hoursFromGaugeRain(intervals) > farHours
+    files = []
+    for role in ("leader", "follower"):
+        f = pd.DataFrame(
+            {
+                "n_particles": intervals[f"{role}_l0_n_particles"],
+                "fraction_round": intervals[f"{role}_l0_fraction_round"],
+                "mm": intervals["precipitation_mm"],
+                "dur": intervals["precipitation_duration_s"],
+                "far": far,
+            }
+        )
+        files.append(f[f["n_particles"].notna()])
+    files = pd.concat(files)
+    skip = isHeavyRain(files, config).astype(bool)
+    known = files["dur"].notna()
+    wet = known & (files["dur"] > 0)
+    dry = known & (files["dur"] == 0)
+    return {
+        "n_files": len(files),
+        "skipped_fraction": skip.mean(),
+        "particle_fraction": files["n_particles"][skip].sum()
+        / files["n_particles"].sum(),
+        "skipped_rain_light": skip[wet & (files["mm"] < 0.1)].mean(),
+        "skipped_rain_heavy": skip[wet & (files["mm"] >= 0.2)].mean(),
+        "skipped_dry": skip[dry].mean(),
+        "skipped_dry_far": skip[dry & files["far"]].mean(),
+    }
+
+
+def rainFlagStatistics(intervals, farHours=1.0, minDurationS=60):
+    """
+    VISSS rain flag (`visssinsects.rain.rainFlag`) compared with the rain gauge.
+
+    Parameters
+    ----------
+    intervals : pandas.DataFrame
+        `loadSeason` (``rain``, ``precipitation_duration_s``).
+    farHours : float, optional
+        Dry intervals further than this from any gauge rain are used for the false
+        alarms.
+    minDurationS : float, optional
+        Gauge rain duration for the second detection rate [s].
+
+    Returns
+    -------
+    dict
+        ``hit_rate`` (share of the intervals with gauge rain and a known flag that are
+        flagged), ``hit_rate_long`` (the same for at least ``minDurationS`` of rain),
+        ``false_alarm_far`` (share of the dry intervals further than ``farHours`` from
+        gauge rain that are flagged) and the numbers of intervals ``n_rain`` and
+        ``n_far``.
+    """
+    dur = intervals["precipitation_duration_s"]
+    known = dur.notna() & intervals["rain"].notna()
+    flag = intervals["rain"] == 1
+    wet = known & (dur > 0)
+    far = known & (dur == 0) & (hoursFromGaugeRain(intervals) > farHours)
+    return {
+        "hit_rate": flag[wet].mean(),
+        "hit_rate_long": flag[known & (dur >= minDurationS)].mean(),
+        "false_alarm_far": flag[far].mean(),
+        "n_rain": int(wet.sum()),
+        "n_far": int(far.sum()),
+    }
