@@ -11,14 +11,14 @@ from visssinsects import analysis, ancillary
 NAME = "malaise"
 
 
-def vissSamples(insects, intervals, malaise, when="day"):
+def vissSamples(insects, intervals, malaise, sample, when="day"):
     """VISSS rates per Malaise sample, with the coverage of the whole period."""
-    counts = analysis.intervalCounts(insects, intervals, "level3", when=when)
+    counts = analysis.intervalCounts(insects, intervals, sample, when=when)
     sums = analysis.intervalSums(insects, intervals, "biomass_mg", "sharp", when=when)
     both = pd.concat([counts, sums], axis=1)
     out = analysis.periodTotals(both, intervals, malaise["start"], malaise["end"])
     # coverage of the whole period by usable intervals (day and night)
-    allCounts = analysis.intervalCounts(insects, intervals, "level3")
+    allCounts = analysis.intervalCounts(insects, intervals, sample)
     cover = analysis.periodTotals(
         allCounts, intervals, malaise["start"], malaise["end"]
     )
@@ -35,8 +35,10 @@ def main():
     weekly = mal[mal["duration_h"] >= cfg.minWeeklyH].reset_index(drop=True)
     duration = (weekly["end"] - weekly["start"]) / pd.Timedelta("1h")
     weekly["malaise_mg_per_h"] = weekly["biomass_g"] * 1000 / duration
-    visss = vissSamples(insects, intervals, weekly)
-    night = vissSamples(insects, intervals, weekly, when="night")
+    visss = vissSamples(insects, intervals, weekly, config.insects.analysis.sample)
+    night = vissSamples(
+        insects, intervals, weekly, config.insects.analysis.sample, when="night"
+    )
     weekly = pd.concat([weekly, visss.drop(columns=["start", "end"])], axis=1)
     weekly["mid"] = weekly["start"] + (weekly["end"] - weekly["start"]) / 2
     weekly["mid"] = weekly["mid"].dt.tz_localize(None)
@@ -58,7 +60,7 @@ def main():
 
     series = [
         ("malaise_mg_per_h", "Malaise biomass", common.VERMILLION),
-        ("n_per_h", "VISSS level 3 count", common.BLUE),
+        ("n_per_h", "VISSS count", common.BLUE),
         ("biomass_mg_per_h", "VISSS sharp biomass (FWL)", common.GREEN),
     ]
     fig = plt.figure(figsize=(common.WIDTH, 6.6), constrained_layout=True)
@@ -77,7 +79,7 @@ def main():
     pairs = [
         (
             "n_per_h",
-            "VISSS level 3 daytime count (insects h$^{-1}$)",
+            "VISSS daytime count (insects h$^{-1}$)",
             common.BLUE,
             "Count",
         ),

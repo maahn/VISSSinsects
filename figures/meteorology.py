@@ -1,4 +1,4 @@
-"""Daytime insect rate vs weather: daily and interval scale (level 3 sample)."""
+"""Daytime insect rate vs weather: daily and interval scale (analysis sample, config.insects.analysis.sample)."""
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -33,7 +33,9 @@ def main():
 
     daily = {}
     for when in ("day", "night"):
-        counts = analysis.intervalCounts(insects, intervals, "level3", when=when)
+        counts = analysis.intervalCounts(
+            insects, intervals, config.insects.analysis.sample, when=when
+        )
         daily[when] = analysis.dailyTable(
             counts, intervals, minCoverage=minCov, when=when
         )
@@ -71,7 +73,9 @@ def main():
         macros[f"metNight{short}N"] = common.fmt(nN)
 
     # interval scale, daytime, stratified by local solar time of day
-    counts = analysis.intervalCounts(insects, intervals, "level3", when="day")
+    counts = analysis.intervalCounts(
+        insects, intervals, config.insects.analysis.sample, when="day"
+    )
     meta = intervals.loc[counts.index]
     rate = counts["n"] * 6.0
     ax = axes[5]
@@ -109,7 +113,9 @@ def main():
     common.saveFigure(fig, NAME)
 
     # night sensitivity of the interval-scale relation and the overall numbers
-    cn = analysis.intervalCounts(insects, intervals, "level3", when="night")
+    cn = analysis.intervalCounts(
+        insects, intervals, config.insects.analysis.sample, when="night"
+    )
     metaN = intervals.loc[cn.index]
     rho, p, n = analysis.spearman(metaN["temperature_degC"], cn["n"])
     macros["metIntNightRho"] = common.fmt(rho, 2)

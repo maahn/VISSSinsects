@@ -23,7 +23,9 @@ def main():
     # daytime events: the onset interval lies between sunrise and sunset
     day = intervals["daylight"].astype(bool).reindex(events["onset"]).values
     daytime = events[day].copy()
-    counts = analysis.intervalCounts(insects, intervals, "level3", when="day")
+    counts = analysis.intervalCounts(
+        insects, intervals, config.insects.analysis.sample, when="day"
+    )
     comp = analysis.rainComposite(counts, intervals, daytime, lags)
     rel = analysis.relativeToBaseline(comp, "n", baseline, cfg.minBaselineIntervals)
     used = daytime.loc[rel["event"].unique()]

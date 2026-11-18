@@ -73,27 +73,46 @@ def test_rainFlag():
     config = addict.Dict(insects={"rain": {"minDrops": 20, "minDropFraction": 0.1}})
     table = pd.DataFrame(
         {
-            # dry; many drops; drops but low share (insects); heavy rain; nothing
+            # dry; many drops; drops but low share (insects); heavy rain (skipped);
+            # nothing; heavy rain (processed, drops not isolated)
             "leader_status": [
                 "observed",
                 "observed",
                 "observed",
                 "heavy_rain",
                 "missing",
+                "observed",
             ],
-            "leader_n_drops": [2, 30, 30, 0, 0],
-            "leader_n_detections": [100, 40, 1000, 0, 0],
+            "leader_n_drops": [2, 30, 30, 0, 0, 3],
+            "leader_n_detections": [100, 40, 1000, 0, 0, 5000],
+            "leader_l0_heavy": [False, False, False, True, False, True],
             "follower_status": [
                 "observed",
                 "no_video",
                 "observed",
                 "observed",
                 "no_video",
+                "observed",
             ],
-            "follower_n_drops": [0, 0, 5, 0, 0],
-            "follower_n_detections": [50, 0, 900, 10, 0],
+            "follower_n_drops": [0, 0, 5, 0, 0, 0],
+            "follower_n_detections": [50, 0, 900, 10, 0, 10],
+            "follower_l0_heavy": [False] * 6,
         }
     )
     flag = rain.rainFlag(table, config)
     assert flag[:4].tolist() == [0.0, 1.0, 0.0, 1.0]
     assert np.isnan(flag[4])
+    assert flag[5] == 1.0
+
+
+def test_skippedFrames(tmp_path):
+    import addict
+    import numpy as np
+    import xarray as xr
+
+    config = addict.Dict(level1detect={"maxMovingObjects": 5})
+    fname = tmp_path / "metaDetection.nc"
+    xr.Dataset(
+        {"movingObjects": ("capture_time", np.array([0, 5, 6, 100, 2]))}
+    ).to_netcdf(fname)
+    assert rain.skippedFrames(str(fname), config) == (5, 2)

@@ -105,6 +105,25 @@ def main():
     other = ~usable & ~hr
     m["procOtherGapIntervals"] = c.fmt(other.sum())
     m["procOtherGapPercent"] = c.fmt(100 * other.mean(), 1)
+    # frames skipped by the detection (more than maxMovingObjects objects), in the
+    # intervals flagged as heavy rain by level 0 and in the others
+    flagged = intervals["leader_l0_heavy"].fillna(False).astype(bool) | intervals[
+        "follower_l0_heavy"
+    ].fillna(False).astype(bool)
+    skipped = intervals[["leader_skipped_frames", "follower_skipped_frames"]].max(
+        axis=1
+    )
+    m["procMaxMovingObjects"] = c.fmt(config.level1detect.maxMovingObjects)
+    m["procLzeroFlaggedIntervals"] = c.fmt((flagged & usable).sum())
+    m["procSkippedFramesHeavyMedianPercent"] = c.fmt(
+        100 * skipped[flagged & usable].median(), 1
+    )
+    m["procSkippedFramesHeavyHalfPercent"] = c.fmt(
+        100 * (skipped[flagged & usable] > 0.5).mean(), 1
+    )
+    m["procSkippedFramesOtherMedianPercent"] = c.fmt(
+        100 * skipped[~flagged & usable].median(), 1
+    )
 
     # rain flag
     rain = intervals["rain"]

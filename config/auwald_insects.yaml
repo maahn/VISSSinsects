@@ -65,6 +65,9 @@ insects:
     # Raising the thresholds would keep light rain, at the cost of processing time.
     rainMinParticles: 5000
     rainMinFractionRound: 0.45
+    # false: process the heavy-rain files too (the flag is kept as {role}_l0_heavy in the rain
+    # product and enters the rain flag), so that the insect response to rain can be studied
+    skipHeavyRain: false
   ancillary:
     malaise: data/ancillary/data_biomass_17102024.csv
     weather: data/ancillary/180927-upls-31_KranWetter_1731592367_TD.xlsx
@@ -91,6 +94,10 @@ insects:
     minDropFraction: 0.1
   # Season analysis (visssinsects.analysis)
   analysis:
+    # insect sample of all statistics (analysis.selectInsects): sharp insects have a known sampling volume
+    # (the depth of field) and can be separated from raindrops; blurred insects (sample level3, 11x more)
+    # are mostly light-attracted insects at night, and the diel cycle has the same shape (rho 0.96)
+    sample: sharp
     # days with a smaller fraction of usable intervals (both cameras observed) get no daily rate
     minDailyCoverage: 0.5
     rainEvents:

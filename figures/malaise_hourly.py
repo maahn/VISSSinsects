@@ -24,7 +24,7 @@ def main():
     hourly["malaise_mg_per_h"] = hourly["biomass_g"] * 1000 / duration
 
     # all hours, day and night: rates per usable interval in the sample period
-    counts = analysis.intervalCounts(insects, intervals, "level3")
+    counts = analysis.intervalCounts(insects, intervals, config.insects.analysis.sample)
     sums = analysis.intervalSums(insects, intervals, "biomass_mg", "sharp")
     both = pd.concat([counts, sums], axis=1)
     visss = analysis.periodTotals(both, intervals, hourly["start"], hourly["end"])
@@ -69,7 +69,7 @@ def main():
     ax = fig.add_subplot(gs[0, :])
     series = [
         ("malaise_mg_per_h", "Malaise biomass", common.VERMILLION),
-        ("n_per_h", "VISSS level 3 count", common.BLUE),
+        ("n_per_h", "VISSS count", common.BLUE),
         ("biomass_mg_per_h", "VISSS sharp biomass (FWL)", common.GREEN),
     ]
     for col, label, color in series:
@@ -95,7 +95,7 @@ def main():
         "malHNNoVideo": common.fmt(int((~ok).sum())),
     }
     pairs = [
-        ("n_per_h", "VISSS level 3 count (insects h$^{-1}$)", "Count"),
+        ("n_per_h", "VISSS count (insects h$^{-1}$)", "Count"),
         ("biomass_mg_per_h", "VISSS sharp biomass (mg h$^{-1}$)", "Biomass"),
     ]
     for k, (col, label, short) in enumerate(pairs):

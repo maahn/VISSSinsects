@@ -6,6 +6,7 @@ the 10-min files of the days; the work itself is done in the modules `detection`
 """
 
 import argparse
+import multiprocessing
 import os
 import time
 
@@ -21,6 +22,7 @@ from .config import readSettings
 
 COMMANDS = [
     "detect",
+    "listdetect",
     "track",
     "rotation",
     "match",
@@ -52,7 +54,10 @@ def rainSkipTable(config, day):
     set of tuple
         ``(interval, camera role)`` of the files flagged by `level0.isHeavyRain`.
         Intervals without standard level1detect file are not in the set (processed).
+        Empty if ``config.insects.level0.skipHeavyRain`` is false.
     """
+    if not config.insects.level0.get("skipHeavyRain", True):
+        return set()
     previous = (pd.Timestamp(day) - pd.Timedelta(days=1)).strftime("%Y%m%d")
     files = level0.listFiles(config, period=(previous, day))
     if len(files) == 0:
@@ -87,14 +92,19 @@ def _load(configFile, outdir):
     return config
 
 
-def runDetect(config, configFile, outdir, case, jobs, force=False):
+def detectJobs(config, case):
     """
-    Detect insects in all level 0 videos of a day, skipping heavy rain.
+    Level 0 videos of a day for the insect detection.
 
     The videos of a day are those whose 10-min interval (`paths.intervalOf`) is on
     that day; a video started just before midnight lies in the previous day's
     directory. So every file belongs to exactly one day in all steps, and days can be
     processed in parallel.
+
+    Returns
+    -------
+    list of str, int
+        Videos to detect, and the number skipped as heavy rain (`rainSkipTable`).
     """
     jobList = []
     skipped = 0
@@ -113,10 +123,32 @@ def runDetect(config, configFile, outdir, case, jobs, force=False):
                 skipped += 1
                 continue
             jobList.append(fname)
+    return jobList, skipped
+
+
+def pendingDetect(config, case):
+    """Videos of a day (`detectJobs`) without level1detect file or placeholder yet."""
+    pending = []
+    for fname in detectJobs(config, case)[0]:
+        out = VISSSlib.files.Filenames(fname, config).fname.level1detect
+        if not any(os.path.exists(out + ext) for ext in ("", ".nodata", ".broken.txt")):
+            pending.append(fname)
+    return pending
+
+
+def runDetect(config, configFile, outdir, case, jobs, force=False):
+    """Detect insects in all level 0 videos of a day (`detectJobs`)."""
+    jobList, skipped = detectJobs(config, case)
     print(f"{case}: detecting {len(jobList)} videos, {skipped} skipped (heavy rain)")
-    Parallel(n_jobs=jobs)(
-        delayed(_detectOne)(configFile, outdir, fname, force) for fname in jobList
-    )
+    # one fresh process per video: rain videos run for up to an hour, and loky failed to
+    # restart its workers in between (semaphore lost), which stopped the whole day
+    ctx = multiprocessing.get_context("fork")
+    with ctx.Pool(jobs, maxtasksperchild=1) as pool:
+        pool.starmap(
+            _detectOne,
+            [(configFile, outdir, fname, force) for fname in jobList],
+            chunksize=1,
+        )
 
 
 def _intervalPairs(config, level, case):
@@ -242,6 +274,10 @@ def main(argv=None):
         t0 = time.time()
         if args.command == "detect":
             runDetect(config, args.settings, args.outdir, case, args.jobs, args.force)
+        elif args.command == "listdetect":
+            # one video per line, e.g. for scripts/slurm/detect_files.sh
+            for fname in pendingDetect(config, case):
+                print(fname)
         elif args.command == "track":
             runTrack(config, args.settings, args.outdir, case, args.jobs, args.force)
         elif args.command == "rotation":
