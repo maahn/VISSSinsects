@@ -501,7 +501,7 @@ def binnedMedian(x, y, nBins=8, minCount=10):
     -------
     pandas.DataFrame
         Per class: ``x`` (median of x), ``x_lo``, ``x_hi`` (class edges), ``n``,
-        ``q25``, ``median``, ``q75`` of y.
+        ``q25``, ``median``, ``q75``, ``mean`` and ``se`` (standard error) of y.
     """
     df = pd.DataFrame({"x": np.asarray(x, float), "y": np.asarray(y, float)})
     df = df.dropna()
@@ -518,6 +518,8 @@ def binnedMedian(x, y, nBins=8, minCount=10):
             "q25": g["y"].quantile(0.25),
             "median": g["y"].median(),
             "q75": g["y"].quantile(0.75),
+            "mean": g["y"].mean(),
+            "se": g["y"].sem(),
         }
     )
     return out[out["n"] >= minCount].reset_index(drop=True)

@@ -12,6 +12,43 @@ CLASSES = ["light", "moderate", "heavy"]
 COLORS = {"light": common.SKY, "moderate": common.ORANGE, "heavy": common.VERMILLION}
 
 
+def heavyRainCheck(insects, intervals, config):
+    """
+    Insects of the sample in intervals flagged as heavy rain by Level 0 and in dry ones.
+
+    Dry: no rain flag, not flagged by Level 0 and more than one hour from gauge rain.
+    Daytime rates and the share matched by both cameras; scripts/rain_sharp_check.py
+    gives more properties and quicklooks.
+    """
+    usable = intervals["usable"].astype(bool)
+    daylight = intervals["daylight"].astype(bool)
+    heavy = (
+        intervals["leader_l0_heavy"].fillna(False).astype(bool)
+        | intervals["follower_l0_heavy"].fillna(False).astype(bool)
+    ) & usable
+    dry = (
+        usable
+        & (intervals["rain"] == 0)
+        & (analysis.hoursFromGaugeRain(intervals) > 1)
+        & ~heavy
+    )
+    sel = insects[analysis.selectInsects(insects, config.insects.analysis.sample)]
+    start = pd.DatetimeIndex(sel["interval_start"])
+    macros = {}
+    for name, mask in (("Heavy", heavy), ("Dry", dry)):
+        for when, m in (("Day", mask & daylight), ("Night", mask & ~daylight)):
+            ins = sel[start.isin(intervals.index[m])]
+            macros[f"rainCheck{name}Rate{when}"] = common.fmt(
+                len(ins) / (m.sum() / 6), 1
+            )
+        ins = sel[start.isin(intervals.index[mask])]
+        macros[f"rainCheck{name}MatchedPercent"] = common.fmt(
+            100 * ins["matched"].astype(bool).mean()
+        )
+        macros[f"rainCheck{name}N"] = common.fmt(len(ins))
+    return macros
+
+
 def main():
     args = common.parseArgs(__doc__)
     config, insects, intervals = common.loadData(args)
@@ -69,10 +106,13 @@ def main():
         axes[1].plot(n.index, n.values, "o-", ms=3, color=col, label=cls)
         frac = g["raining"].apply(lambda v: v.dropna().astype(float).mean())
         axes[2].plot(frac.index, frac.values * 100, "o-", ms=3, color=col, label=cls)
-        for lag, word in ((60, "Sixty"), (120, "OneTwenty")):
+        for lag, word in ((0, "Zero"), (60, "Sixty"), (120, "OneTwenty")):
             if lag in mean.index:
                 macros[f"rainRel{short}Lag{word}"] = common.fmt(mean[lag], 2)
                 macros[f"rainRel{short}N{word}"] = common.fmt(n[lag])
+        # events with more insects in the onset interval than in the baseline
+        zero = sub[sub["lag_min"] == 0]
+        macros[f"rainNUp{short}LagZero"] = common.fmt((zero["relative"] > 1).sum())
     for ax in axes:
         ax.axvline(0, color="0.4", lw=0.8)
     axes[0].axhline(1, color="0.5", lw=0.6)
@@ -124,6 +164,7 @@ def main():
     macros["rainObservedFractionAll"] = common.fmt(
         daytime["observed_fraction"].mean() * 100
     )
+    macros.update(heavyRainCheck(insects, intervals, config))
     common.writeMacros(NAME, macros)
     print(
         daytime.groupby("class")[["duration_min", "peak_rate_mmh", "observed_fraction"]]

@@ -115,15 +115,14 @@ def main():
     )
     m["procMaxMovingObjects"] = c.fmt(config.level1detect.maxMovingObjects)
     m["procLzeroFlaggedIntervals"] = c.fmt((flagged & usable).sum())
-    m["procSkippedFramesHeavyMedianPercent"] = c.fmt(
-        100 * skipped[flagged & usable].median(), 1
-    )
-    m["procSkippedFramesHeavyHalfPercent"] = c.fmt(
-        100 * (skipped[flagged & usable] > 0.5).mean(), 1
-    )
-    m["procSkippedFramesOtherMedianPercent"] = c.fmt(
-        100 * skipped[~flagged & usable].median(), 1
-    )
+    daylight = intervals["daylight"].astype(bool)
+    for key, mask in (
+        ("", usable),
+        ("Day", usable & daylight & ~flagged),
+        ("Night", usable & ~daylight & ~flagged),
+        ("Heavy", usable & flagged),
+    ):
+        m[f"procSkippedFrames{key}Percent"] = c.fmt(100 * skipped[mask].mean())
 
     # rain flag
     rain = intervals["rain"]

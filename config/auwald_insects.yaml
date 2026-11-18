@@ -56,13 +56,13 @@ insects:
   # Level 0 screening reads the standard snow-processing level1detect files
   level0:
     standardLevel1detect: /projekt1/ag_maahn/data_obs_nobackup/auwald/visss_1.2/level1detect
-    # skip a camera file as heavy rain if both thresholds are exceeded. Against the crane rain gauge
-    # (Jun-Oct 2024, all videos incl. the 3,442 recovered ones): skips 6.9 % of files holding 92 % of all
+    # flag a camera file as heavy rain if both thresholds are exceeded. Against the crane rain gauge
+    # (Jun-Oct 2024, all videos incl. the 3,442 recovered ones): flags 6.9 % of files holding 92 % of all
     # particles, 98 % of files with rain >= 0.2 mm/10 min, but also 73 % of those with < 0.1 mm, and
-    # 1.8 % of dry files (0.5 % more than 1 h away from gauge rain; canopy drip). (0.5 missed heavy-rain
-    # files with >100,000 particles and a round fraction of 0.48-0.49.) Statistics:
-    # analysis.screeningStatistics. Calibrated before the rain videos were recovered (2.1 % skipped).
-    # Raising the thresholds would keep light rain, at the cost of processing time.
+    # 1.8 % of dry files (0.5 % more than 1 h away from gauge rain; canopy drip). Statistics:
+    # analysis.screeningStatistics. The flagged files were skipped until Nov 2026; now they are
+    # processed (skipHeavyRain). Sharp insects in them are insects (scripts/rain_sharp_check.py:
+    # rate 1.1/h by day vs 3.7/h in dry intervals, same size, blur and matched share).
     rainMinParticles: 5000
     rainMinFractionRound: 0.45
     # false: process the heavy-rain files too (the flag is kept as {role}_l0_heavy in the rain

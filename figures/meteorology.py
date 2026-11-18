@@ -84,6 +84,8 @@ def main():
     for i, name in enumerate(settings.strataNames):
         sel = (meta["solar_hour"] >= edges[i]) & (meta["solar_hour"] < edges[i + 1])
         x, y = meta.loc[sel, "temperature_degC"], rate[sel]
+        # mean and standard error: most 10-min intervals have no or one insect, so
+        # the median and quartiles only take the values 0, 6, 12 per hour
         b = analysis.binnedMedian(x, y, settings.nBins, settings.minBinCount)
         rho, p, n = analysis.spearman(x, y)
         lo = "sunrise" if edges[i] == edges[0] else f"{edges[i]:g} h"
@@ -91,8 +93,8 @@ def main():
         label = f"{name} ({lo} to {hi}): $\\rho$ = {rho:.2f}, n = {n}"
         ax.errorbar(
             b["x"],
-            b["median"],
-            yerr=[b["median"] - b["q25"], b["q75"] - b["median"]],
+            b["mean"],
+            yerr=b["se"],
             fmt="o-",
             color=colors[i],
             ms=3,

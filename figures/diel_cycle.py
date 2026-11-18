@@ -1,6 +1,7 @@
 """Diel cycle of the insect rate in local mean solar time (analysis sample)."""
 
 import matplotlib.pyplot as plt
+import pandas as pd
 import scipy.stats
 
 import common
@@ -59,6 +60,17 @@ def main():
     sub = cycle[(cycle["hour"] >= 9) & (cycle["hour"] < 17)]
     iDay = sub["mean"].idxmax()
     rhoShape = scipy.stats.spearmanr(cycle["mean"], cycleAll["mean"]).statistic
+    # time between consecutive insects of the sample within usable intervals, and size,
+    # by day and night (indications of light attraction)
+    sel = insects[analysis.selectInsects(insects, sample)].copy()
+    sel["interval"] = pd.DatetimeIndex(sel["interval_start"])
+    sel = sel[sel["interval"].isin(intervals.index[intervals["usable"].astype(bool)])]
+    sel["daylight"] = intervals["daylight"].astype(bool).reindex(sel["interval"]).values
+    sel = sel.sort_values("start_time")
+    gap = (
+        sel.groupby("interval")["start_time"].diff().dt.total_seconds()
+    )  # within one interval only
+    perInterval = sel.groupby("interval").size()
     macros = {
         "dielNLevelThree": common.fmt(nAll),
         "dielNSharp": common.fmt(nSample),
@@ -86,6 +98,11 @@ def main():
         "dielSunsetLate": common.fmt(window["sunset"].max(), 1),
         "dielUsableDayH": common.fmt(len(day) / 6),
         "dielUsableNightH": common.fmt(len(night) / 6),
+        "dielGapDayS": common.fmt(gap[sel["daylight"]].median()),
+        "dielGapNightS": common.fmt(gap[~sel["daylight"]].median()),
+        "dielMaxPerInterval": common.fmt(perInterval.max()),
+        "dielDmaxDay": common.fmt(sel.loc[sel["daylight"], "Dmax_max"].median(), 1),
+        "dielDmaxNight": common.fmt(sel.loc[~sel["daylight"], "Dmax_max"].median(), 1),
     }
     common.writeMacros(NAME, macros)
     print(cycle[["hour", "mean", "se", "n_days"]].to_string())

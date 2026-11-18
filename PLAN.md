@@ -412,9 +412,28 @@ the daytime dry mass 0.79 -> 0.70 (p = 0.002; not used for the choice). Open: a 
   results nearly unchanged (day rate 18.1 -> 18.3/h, Malaise dry-mass rho 0.80). Nocturnal rates now weakly related
   to rain duration (rho -0.26, p = 0.005). Smallest dry-mass class: night values (1.8x) slightly above the 15 h
   afternoon peak (1.5x).
-- Level 0 screening with all rain files: skips 6.9 % of the files (was 2.1 %), 98 % of files with >= 0.2 mm/10 min but
+- Level 0 screening with all rain files (superseded by 4k): skips 6.9 % of the files (was 2.1 %), 98 % of files with >= 0.2 mm/10 min but
   also 73 % with < 0.1 mm; 7 % of the intervals are skipped heavy rain, not usable. The rain composite therefore
   hardly changed. Open: process the rain intervals (raise the level 0 thresholds or switch the screening off) to
   study the response to rain.
 - Screening and rain-flag statistics are now computed (`analysis.screeningStatistics`, `rainFlagStatistics`) and
   written as macros by `figures/processing.py`. `rematch.sh` refits rejected alignment days one after the other.
+
+## 4k. Heavy rain processed, sharp sample (2026-11-18)
+
+- Level 0 now only flags heavy rain (`level0.skipHeavyRain: false`, flag `{role}_l0_heavy` enters the rain flag);
+  the 2,044 flagged videos were detected (`scripts/slurm/detect_files.sh`, one forked process per video because loky
+  lost its semaphores on hour-long rain videos), then tracking, rematch, level 3, quicklooks. Usable 2,763 h (98 %).
+- Sharp insects in heavy rain are insects (`scripts/rain_sharp_check.py`, quicklooks in `insects_v2/eval_rain/`):
+  1.1/h by day and 5.7/h at night vs 3.7 and 24.8/h in dry intervals, same frames, size, blur and matched share.
+  Blurred insects are not checked in rain.
+- **All statistics use the sharp sample** (`analysis.sample: sharp`, decided by Max): known sampling volume,
+  separable from raindrops. 29,732 sharp of 334,367 insects >= 7 frames (11x; 5.5x by day, 13x at night), diel
+  shape of both rho 0.95. `blur_limit` figure removed.
+- Frame limit `maxMovingObjects: 5` (original value): frames with more contours (any size) in the foreground mask
+  are dropped by the detection, on average 14 % of the frames (9 % by day, 20 % at night and in heavy rain). Busy
+  frames are lost, so busy periods (night) are undercounted. Open: rerun detection with a higher limit.
+- Rain composite (daytime, sharp): heavy rain onset interval 4.7x the baseline in 5 of 7 events (quicklooks: flies,
+  crane flies), then near zero; light rain no effect.
+- Standard visss_1.2 reprocessing paused: metaRotation must run one day after the other (valid through 20240625),
+  then level1match .. level2track.
