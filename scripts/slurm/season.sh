@@ -5,6 +5,7 @@
 #   sbatch scripts/slurm/season.sh                 # whole season (20240611 + 0..120 days)
 #   sbatch --array=82 scripts/slurm/season.sh      # one day (test)
 #   sbatch --export=ALL,STEPS=detect,FORCE=--force scripts/slurm/season.sh  # redo detection only
+#   sbatch --export=ALL,STEPS="detect track",FORCE="--force --redo-above 5" scripts/slurm/season.sh  # redo only videos that had frames above the old limit
 #   sbatch --export=ALL,STEPS=quicklook scripts/slurm/season.sh             # quicklooks only
 #   sbatch --export=ALL,STEPS=grouping scripts/slurm/season.sh              # grouping quicklooks only
 #

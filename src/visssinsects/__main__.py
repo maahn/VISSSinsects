@@ -136,9 +136,48 @@ def pendingDetect(config, case):
     return pending
 
 
-def runDetect(config, configFile, outdir, case, jobs, force=False):
-    """Detect insects in all level 0 videos of a day (`detectJobs`)."""
+def exceedsLimit(config, fname, limit):
+    """
+    Whether the existing detection of a video skipped frames under a frame limit.
+
+    Parameters
+    ----------
+    config : addict.Dict
+        Settings.
+    fname : str
+        Level 0 video.
+    limit : int
+        Frame limit (``level1detect.maxMovingObjects``) of the existing detection.
+
+    Returns
+    -------
+    bool
+        True if the metaDetection file is missing or has a frame with more than
+        ``limit`` objects. Otherwise a detection with a higher limit gives the same
+        result (the detection is reproducible, see `detection.detectInsects`).
+    """
+    import xarray as xr
+
+    meta = VISSSlib.files.Filenames(fname, config).fname.metaDetection
+    if not os.path.isfile(meta):
+        return True
+    with xr.open_dataset(meta) as ds:
+        return bool((ds["movingObjects"].values > limit).any())
+
+
+def runDetect(config, configFile, outdir, case, jobs, force=False, redoAbove=None):
+    """
+    Detect insects in all level 0 videos of a day (`detectJobs`).
+
+    With ``redoAbove``, only the videos whose existing detection skipped frames with
+    more than ``redoAbove`` objects (`exceedsLimit`) are detected again (overwritten).
+    """
     jobList, skipped = detectJobs(config, case)
+    if redoAbove is not None:
+        n = len(jobList)
+        jobList = [f for f in jobList if exceedsLimit(config, f, redoAbove)]
+        force = True
+        print(f"{case}: {n - len(jobList)} videos kept (no frame above {redoAbove})")
     print(f"{case}: detecting {len(jobList)} videos, {skipped} skipped (heavy rain)")
     # one fresh process per video: rain videos run for up to an hour, and loky failed to
     # restart its workers in between (semaphore lost), which stopped the whole day
@@ -267,13 +306,28 @@ def main(argv=None):
         help="write products below this directory instead of config.pathOut (tests)",
     )
     parser.add_argument("--force", action="store_true", help="overwrite products")
+    parser.add_argument(
+        "--redo-above",
+        type=int,
+        default=None,
+        help="detect: redo only videos whose existing detection had frames with more "
+        "objects than this (the old maxMovingObjects)",
+    )
     args = parser.parse_args(argv)
 
     config = _load(args.settings, args.outdir)
     for case in tools.getCaseRange(args.case, config, endYesterday=False):
         t0 = time.time()
         if args.command == "detect":
-            runDetect(config, args.settings, args.outdir, case, args.jobs, args.force)
+            runDetect(
+                config,
+                args.settings,
+                args.outdir,
+                case,
+                args.jobs,
+                args.force,
+                redoAbove=args.redo_above,
+            )
         elif args.command == "listdetect":
             # one video per line, e.g. for scripts/slurm/detect_files.sh
             for fname in pendingDetect(config, case):
