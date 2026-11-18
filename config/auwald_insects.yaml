@@ -15,7 +15,12 @@ override:
     minArea: 0
     # effective values of the original (hard-coded in the modified copy of VISSSlib.detection)
     minContrast: 50
-    maxMovingObjects: 5
+    # frames with more contours are skipped entirely. The original used 5, which skipped 9 % of the frames by
+    # day and 20 % at night, mostly because of small specks of the background subtraction (frames with and
+    # without insects had a median of 14-15 contours) and legs cut off thin insects; on busy nights 33 % of the
+    # single-camera insects were lost (scripts/frame_limit_test.py, 20 Jul 2024). 1000 is the standard VISSS
+    # value and only guards against frames with extreme numbers of contours.
+    maxMovingObjects: 1000
     applyCanny2Particle: false  # the original skipped the particle Canny filter in practice
     cannyThreshold2: 35
     # keep the image crop of every detection (VISSSlib default: only sharp ones, blur >= 250), so that
