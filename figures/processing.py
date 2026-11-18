@@ -10,6 +10,40 @@ import numpy as np
 import common as c
 
 
+def frameLimitLoss(config, insects, intervals):
+    """
+    Sharp insects and skipped frames of the season run with the original frame limit.
+
+    Compares the analysis sample in the intervals usable in both runs, by day and at
+    night (``config.insects.analysis.frameLimitReference``). Empty if not configured.
+    """
+    import pandas as pd
+
+    from visssinsects import analysis
+
+    ref = config.insects.analysis.get("frameLimitReference")
+    if not ref:
+        return {}
+    insOld = pd.read_pickle(ref.insects)
+    ivOld = pd.read_pickle(ref.intervals)
+    sample = config.insects.analysis.sample
+    common = intervals.index[intervals["usable"].astype(bool)].intersection(
+        ivOld.index[ivOld["usable"].astype(bool)]
+    )
+    daylight = intervals["daylight"].astype(bool)
+    m = {"procLimitOldMaxObjects": c.fmt(ref.maxMovingObjects)}
+    skipped = ivOld[["leader_skipped_frames", "follower_skipped_frames"]].max(axis=1)
+    for key, day in (("Day", True), ("Night", False)):
+        ivs = common[daylight.reindex(common).values == day]
+        n = {}
+        for name, ins in (("old", insOld), ("new", insects)):
+            sel = ins[analysis.selectInsects(ins, sample)]
+            n[name] = pd.DatetimeIndex(sel["interval_start"]).isin(ivs).sum()
+        m[f"procLimitOldLoss{key}Percent"] = c.fmt(100 * (1 - n["old"] / n["new"]))
+        m[f"procLimitOldSkipped{key}Percent"] = c.fmt(100 * skipped.reindex(ivs).mean())
+    return m
+
+
 def main():
     args = c.parseArgs(__doc__)
     config, insects, intervals = c.loadData(args)
@@ -123,6 +157,7 @@ def main():
         ("Heavy", usable & flagged),
     ):
         m[f"procSkippedFrames{key}Percent"] = c.fmt(100 * skipped[mask].mean())
+    m.update(frameLimitLoss(config, insects, intervals))
 
     # rain flag
     rain = intervals["rain"]

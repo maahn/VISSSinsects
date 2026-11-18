@@ -103,6 +103,12 @@ insects:
     # (the depth of field) and can be separated from raindrops; blurred insects (sample level3, 11x more)
     # are mostly light-attracted insects at night, and the diel cycle has the same shape (rho 0.96)
     sample: sharp
+    # insects and intervals (pickled analysis.loadSeason tables) of the season run with the frame limit of the
+    # original code (level1detect.maxMovingObjects 5), for the numbers of what that limit lost (figures/processing.py)
+    frameLimitReference:
+      insects: /projekt1/ag_maahn/data_obs_nobackup/auwald/insects_v2/eval_framelimit/season_limit5.pkl.gz
+      intervals: /projekt1/ag_maahn/data_obs_nobackup/auwald/insects_v2/eval_framelimit/season_limit5_intervals.pkl.gz
+      maxMovingObjects: 5
     # days with a smaller fraction of usable intervals (both cameras observed) get no daily rate
     minDailyCoverage: 0.5
     rainEvents:
