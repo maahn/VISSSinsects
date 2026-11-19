@@ -39,6 +39,13 @@ insects:
   randomSeed: 0
   # Level 1 detection (visssinsects.detection)
   detection:
+    # opening of the dark body mask (bodywing.openBody) with an ellipse of this fraction of the mask thickness
+    # (diameter of its largest inscribed circle); removes wing veins, legs and antennae from the body and cuts
+    # dark wings off. On 1,400 matched sharp insects (16 Jun, 1 Jul, 20 Jul, 5 Aug; scripts/body_opening_eval.py)
+    # leader/follower agreement of FWL rho 0.60 -> 0.78 (within 20 %: 48 -> 61 %), body length within 20 %:
+    # 54 -> 63 %; 0.8 eats into the bodies (body length within 20 % 52 %). null: no opening.
+    # Applied to existing detections with `python -m visssinsects bodywing` (from the stored crops).
+    bodyOpening: 0.6
     # final erosion of the merged contours [width, height] px (ellipse). The original code used 8x12, which cut
     # off legs and wings, lost many thin sharp insects completely and shrank the bounding boxes so that the crops
     # cut through the insects (20 Aug 21:40: median Dmax 53/80/91 px for 8x12/3x3/none, crops with dark edges

@@ -66,7 +66,9 @@ class _WingGeometry:
         self.angleRad = angleRad
 
 
-def bodyWingFeatures(particleBoxCropped, particleBoxMask, cnt, slope, lineCheck=None):
+def bodyWingFeatures(
+    particleBoxCropped, particleBoxMask, cnt, slope, lineCheck=None, bodyOpening=None
+):
     """
     Estimate body and wing properties of an insect.
 
@@ -84,6 +86,11 @@ def bodyWingFeatures(particleBoxCropped, particleBoxMask, cnt, slope, lineCheck=
         (``config.calibration.slope``).
     lineCheck : dict, optional
         Geometric check of the FWL line, see `checkFWLLine`; None: legacy rule only.
+    bodyOpening : float, optional
+        Morphological opening of the dark body mask with an ellipse whose diameter is
+        this fraction of the thickness of the mask (diameter of its largest inscribed
+        circle). It removes structures that are much thinner than the body (wing veins,
+        legs, antennae) and cuts dark wings from the body. None: no opening.
 
     Returns
     -------
@@ -95,7 +102,9 @@ def bodyWingFeatures(particleBoxCropped, particleBoxMask, cnt, slope, lineCheck=
     # Only OpenCV errors on degenerate shapes (e.g. a body contour on which an ellipse
     # cannot be fitted) give NaN. Anything else is a bug and is raised.
     try:
-        return _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope, lineCheck)
+        return _bodyWingFeatures(
+            particleBoxCropped, particleBoxMask, slope, lineCheck, bodyOpening
+        )
     except cv2.error:
         return _nanFeatures()
 
@@ -104,7 +113,9 @@ def _nanFeatures():
     return {name: np.nan for name in FEATURE_NAMES}
 
 
-def bodyWingGeometry(particleBoxCropped, particleBoxMask, slope, lineCheck=None):
+def bodyWingGeometry(
+    particleBoxCropped, particleBoxMask, slope, lineCheck=None, bodyOpening=None
+):
     """
     Body/wing split of one detection with the shapes needed to draw it.
 
@@ -118,6 +129,8 @@ def bodyWingGeometry(particleBoxCropped, particleBoxMask, slope, lineCheck=None)
         Calibration slope in pixel per micrometre.
     lineCheck : dict, optional
         See `checkFWLLine`.
+    bodyOpening : float, optional
+        See `bodyWingFeatures`.
 
     Returns
     -------
@@ -136,6 +149,8 @@ def bodyWingGeometry(particleBoxCropped, particleBoxMask, slope, lineCheck=None)
     _, thresholded = cv2.threshold(
         particleBoxCropped, float(threshold), 255, cv2.THRESH_BINARY_INV
     )
+    if bodyOpening:
+        thresholded = openBody(thresholded, bodyOpening)
     contours, _ = cv2.findContours(
         thresholded, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )
@@ -194,8 +209,37 @@ def bodyWingGeometry(particleBoxCropped, particleBoxMask, slope, lineCheck=None)
     }
 
 
-def _bodyWingFeatures(particleBoxCropped, particleBoxMask, slope, lineCheck=None):
-    geometry = bodyWingGeometry(particleBoxCropped, particleBoxMask, slope, lineCheck)
+def openBody(bodyMask, fraction):
+    """
+    Opening of the dark mask with an ellipse scaled by the thickness of the mask.
+
+    Parameters
+    ----------
+    bodyMask : numpy.ndarray
+        Dark pixels (uint8, 255 inside).
+    fraction : float
+        Diameter of the ellipse as fraction of the diameter of the largest circle
+        inscribed in the mask.
+
+    Returns
+    -------
+    numpy.ndarray
+        Opened mask; unchanged if the ellipse would be smaller than 2 pixels.
+    """
+    dist = cv2.distanceTransform((bodyMask > 0).astype(np.uint8), cv2.DIST_L2, 5)
+    size = int(round(fraction * 2 * dist.max()))
+    if size < 2:
+        return bodyMask
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    return cv2.morphologyEx(bodyMask, cv2.MORPH_OPEN, kernel)
+
+
+def _bodyWingFeatures(
+    particleBoxCropped, particleBoxMask, slope, lineCheck=None, bodyOpening=None
+):
+    geometry = bodyWingGeometry(
+        particleBoxCropped, particleBoxMask, slope, lineCheck, bodyOpening
+    )
     return _nanFeatures() if geometry is None else geometry["features"]
 
 

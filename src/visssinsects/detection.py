@@ -74,6 +74,11 @@ _ATTRS = {
 }
 
 
+def bodyOpening(config):
+    """Opening of the body mask (``insects.detection.bodyOpening``, None: off)."""
+    return config.get("insects", {}).get("detection", {}).get("bodyOpening") or None
+
+
 class InsectParticle(singleParticle):
     """
     Particle with body and wing features.
@@ -92,6 +97,7 @@ class InsectParticle(singleParticle):
             self._lineCheck = {k: v for k, v in dict(check).items() if k != "enabled"}
         else:
             self._lineCheck = None
+        self._bodyOpening = bodyOpening(config)
         self._featuresDone = False
         super().__init__(parent, config, *args, **kwargs)
 
@@ -105,6 +111,7 @@ class InsectParticle(singleParticle):
             self.cnt,
             self._slope,
             self._lineCheck,
+            self._bodyOpening,
         )
         for name, value in features.items():
             setattr(self, name, value)
@@ -311,3 +318,77 @@ def detectInsects(
         verbosity=verbosity,
         particlesClass=InsectParticles,
     )
+
+
+def recomputeBodyWing(fname, config, skipExisting=True):
+    """
+    Recompute the body/wing features of a level1detect file from its stored crops.
+
+    The crops and masks of all accepted detections are in the imagesL1detect archive
+    of the video (``level1detect.minBlur4picturewrite`` and ``minSize4picturewrite``
+    are 0), so that a change of the body/wing split (`bodywing`) does not require a
+    new detection. The file is rewritten with the new features and the attribute
+    ``bodyOpening``.
+
+    Parameters
+    ----------
+    fname : str
+        level1detect file.
+    config : addict.Dict
+        Settings (``insects.detection.bodyOpening``, ``fwlLineCheck``).
+    skipExisting : bool, optional
+        Do nothing if the file was already computed with the current ``bodyOpening``.
+
+    Returns
+    -------
+    int or None
+        Number of detections without stored crop (features NaN), None if skipped.
+    """
+    import os
+
+    import xarray as xr
+    from VISSSlib import tools
+
+    from .quicklooks import _imageArchive
+
+    opening = bodyOpening(config)
+    stamp = str(opening)
+    with xr.open_dataset(fname) as ds:
+        if skipExisting and ds.attrs.get("bodyOpening") == stamp:
+            return None
+        dat = ds.load()
+    nPid = dat.sizes.get("pid", 0)
+    check = config.get("insects", {}).get("detection", {}).get("fwlLineCheck")
+    lineCheck = (
+        {k: v for k, v in dict(check).items() if k != "enabled"}
+        if check and check.get("enabled", True)
+        else None
+    )
+    values = {name: np.full(nPid, np.nan, dtype=np.float32) for name in FEATURE_NAMES}
+    missing = 0
+    archive = _imageArchive(fname, config) if nPid else None
+    if nPid and archive is None:
+        missing = nPid
+    elif nPid:
+        images = tools.imageZipFile(archive, mode="r")
+        for i, pid in enumerate(dat["pid"].values):
+            try:
+                im = images.extractnpy("%07i" % pid)
+            except KeyError:
+                missing += 1
+                continue
+            img, mask = im[..., 0], im[..., 1]
+            crop = img.copy()
+            crop[mask == 0] = 255
+            features = bodyWingFeatures(
+                crop, mask, None, config.calibration.slope, lineCheck, opening
+            )
+            for name in FEATURE_NAMES:
+                values[name][i] = features[name]
+    for name in FEATURE_NAMES:
+        if name in dat:
+            dat[name].values[:] = values[name]
+    dat.attrs["bodyOpening"] = stamp
+    dat.to_netcdf(fname + ".tmp")
+    os.replace(fname + ".tmp", fname)
+    return missing

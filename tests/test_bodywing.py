@@ -234,3 +234,25 @@ def test_check_rejects_margin_line():
     m = bodywing.lineMetrics((30, 41), (38, 32), particle, body, wing)
     assert m["tipRatio"] < 0.5
     assert not bodywing.checkFWLLine((30, 41), (38, 32), particle, body, wing, _check())
+
+
+def test_body_opening_removes_thin_dark_structures():
+    """A thin dark line attached to the body is part of the body unless opened."""
+    img = np.full((80, 120), 200, np.uint8)
+    cv2.ellipse(img, (40, 40), (15, 8), 0, 0, 360, 20, -1)  # body, 30 px long
+    cv2.line(img, (55, 40), (115, 40), 20, 2)  # dark vein, 2 px wide
+    mask = (img < 150).astype(np.uint8) * 255
+    crop = img.copy()
+    crop[mask == 0] = 255
+    slope = 1 / 58.82
+    plain = bodywing.bodyWingGeometry(crop, mask, slope)
+    opened = bodywing.bodyWingGeometry(crop, mask, slope, bodyOpening=0.6)
+    assert plain["features"]["body_length"] > 1.5 * opened["features"]["body_length"]
+    # the opened body is the ellipse: about 30 px long
+    assert abs(opened["features"]["body_length"] / (58.82e-3) - 30) < 5
+
+
+def test_open_body_keeps_small_masks():
+    mask = np.zeros((10, 10), np.uint8)
+    mask[4:6, 2:8] = 255  # 2 px thick: kernel below 2 px, unchanged
+    assert np.array_equal(bodywing.openBody(mask, 0.6), mask)

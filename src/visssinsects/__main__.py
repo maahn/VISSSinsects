@@ -1,4 +1,4 @@
-"""Command line interface: ``python -m visssinsects detect|track|match|level3 SETTINGS CASE``.
+"""Command line interface: ``python -m visssinsects detect|bodywing|track|match|level3 SETTINGS CASE``.
 
 CASE is a day (YYYYMMDD) or a range of days (YYYYMMDD-YYYYMMDD). The commands loop over
 the 10-min files of the days; the work itself is done in the modules `detection`,
@@ -29,6 +29,7 @@ COMMANDS = [
     "level3",
     "quicklook",
     "grouping",
+    "bodywing",
 ]
 
 
@@ -190,6 +191,39 @@ def runDetect(config, configFile, outdir, case, jobs, force=False, redoAbove=Non
         )
 
 
+def _bodyWingOne(configFile, outdir, fname, force):
+    from .detection import recomputeBodyWing
+
+    logger.remove()
+    config = _load(configFile, outdir)
+    try:
+        return fname, recomputeBodyWing(fname, config, skipExisting=not force)
+    except Exception as e:  # keep the other files going
+        print("FAILED", fname, repr(e))
+        return fname, -1
+
+
+def runBodyWing(config, configFile, outdir, case, jobs, force):
+    """Recompute the body/wing features of all level1detect files of a day."""
+    jobList = []
+    for role, camera in _cameras(config).items():
+        tab = paths.listIntervalFiles(
+            config, "level1detect", camera, case, byInterval=True
+        )
+        jobList += list(tab["fname"])
+    out = Parallel(n_jobs=jobs)(
+        delayed(_bodyWingOne)(configFile, outdir, f, force) for f in jobList
+    )
+    done = [m for _, m in out if m is not None and m >= 0]
+    failed = sum(1 for _, m in out if m == -1)
+    print(
+        f"{case}: body/wing features of {len(done)} of {len(jobList)} files recomputed, "
+        f"{sum(done)} detections without crop, {failed} failed"
+    )
+    if failed:
+        raise RuntimeError(f"{failed} files failed")
+
+
 def _intervalPairs(config, level, case):
     """Leader and follower files of a day as table with one row per interval."""
     tables = {}
@@ -332,6 +366,8 @@ def main(argv=None):
             # one video per line, e.g. for scripts/slurm/detect_files.sh
             for fname in pendingDetect(config, case):
                 print(fname)
+        elif args.command == "bodywing":
+            runBodyWing(config, args.settings, args.outdir, case, args.jobs, args.force)
         elif args.command == "track":
             runTrack(config, args.settings, args.outdir, case, args.jobs, args.force)
         elif args.command == "rotation":
