@@ -2,9 +2,11 @@
 Effective sampling rate of the Malaise trap from the VISSS concentration.
 
 The VISSS gives the concentration of insects (and biomass) in its common observation
-volume. A Malaise trap catches the insects of a certain volume of air per time, so
-the catch of a sample is ``k * integral of the concentration over the sample period``
-with the sampling rate ``k`` [m³ s⁻¹]. Day and night are separated:
+volume. Insects fly actively into a Malaise trap, so its catch rate is the
+concentration times an effective sampling rate ``k`` [m³ s⁻¹] (set by the flight
+activity and speed of the insects, the size of the trap and its retention; not an
+air flow), and the catch of a sample is ``k * integral of the concentration over the
+sample period``. Day and night are separated:
 
     M = k_day * X_day + k_night * X_night
 

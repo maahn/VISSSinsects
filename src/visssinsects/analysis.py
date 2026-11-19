@@ -351,7 +351,8 @@ def trapRate(catch, integral, nBoot=2000, seed=0):
     Effective sampling rate of a trap from the VISSS concentration.
 
     Least squares through the origin of ``catch = k * integral``, with a bootstrap
-    over the periods.
+    over the periods. Insects fly actively into a trap, so ``k`` is an effective
+    rate (flight activity and speed, trap size, retention), not an air flow.
 
     Parameters
     ----------
