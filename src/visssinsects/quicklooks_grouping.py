@@ -35,7 +35,7 @@ from matplotlib.gridspec import GridSpec  # noqa: E402
 from VISSSlib import tools  # noqa: E402
 
 from . import __version__, paths  # noqa: E402
-from .quicklooks import dayDetections, insectClass  # noqa: E402
+from .quicklooks import classLegend, dayDetections, insectClass  # noqa: E402
 
 LEVEL = "level3insectsGrouping"
 ROLES = ("leader", "follower")
@@ -53,7 +53,7 @@ def quicklookFile(config, day):
     return os.path.join(base, day[:4], day[4:6], name)
 
 
-def sampleInsects(insects, nInsects, seed=0):
+def sampleInsects(insects, nInsects, config, seed=0):
     """
     Same number of insects from each level 3 class, sorted by start time.
 
@@ -62,9 +62,12 @@ def sampleInsects(insects, nInsects, seed=0):
     Parameters
     ----------
     insects : pandas.DataFrame
-        Level 3 table with ``enough_frames``, ``sharp`` and ``start_time``.
+        Level 3 table with ``enough_frames``, ``camera``, ``n_matched_pairs`` and
+        ``start_time``.
     nInsects : int
         Number of insects.
+    config : addict.Dict
+        Settings (classes, see `quicklooks.insectClass`).
     seed : int, optional
         Random seed.
 
@@ -73,7 +76,7 @@ def sampleInsects(insects, nInsects, seed=0):
     pandas.DataFrame
         Selected rows with an added ``class`` column.
     """
-    insects = insects.assign(**{"class": insectClass(insects)})
+    insects = insects.assign(**{"class": insectClass(insects, config)})
     groups = [g for _, g in insects.groupby("class")]
     groups.sort(key=len)
     chosen, left = [], nInsects
@@ -320,10 +323,12 @@ def createGroupingQuicklook(config, day, skipExisting=True, insectIds=None, fOut
         return fOut
 
     if insectIds is None:
-        sample = sampleInsects(insects, settings.nInsects, settings.get("seed", 0))
+        sample = sampleInsects(
+            insects, settings.nInsects, config, settings.get("seed", 0)
+        )
     else:
         sample = insects[insects["insect_id"].isin(insectIds)]
-        sample = sample.assign(**{"class": insectClass(sample)})
+        sample = sample.assign(**{"class": insectClass(sample, config)})
     det = {role: dayDetections(config, day, role) for role in ROLES}
     context = pd.Timedelta(seconds=settings.contextSeconds)
 
@@ -404,8 +409,12 @@ def createGroupingQuicklook(config, day, skipExisting=True, insectIds=None, fOut
                 pd.Timestamp(insect["start_time"]).strftime("%H:%M:%S"),
                 insect["n_frames"],
                 duration,
-                insect["class"],
-                "both cameras" if insect["matched"] else f"{insect['camera']} only",
+                classLegend(config, short=True)[insect["class"]],
+                (
+                    f"both cameras, {insect['n_matched_pairs']} matched"
+                    if insect["matched"]
+                    else f"{insect['camera']} only"
+                ),
             ),
             fontsize=6,
             va="top",

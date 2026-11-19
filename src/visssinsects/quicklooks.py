@@ -5,8 +5,9 @@ Modelled on `VISSSlib.quicklooks.createLevel1matchParticlesQuicklook`: the day i
 into ``nTiles`` time slices with the same number of insects, and every tile shows a
 random selection of the insects that start in it. An insect is shown by its sharpest
 detection of the leader and, if matched, of the follower camera side by side. A colour
-bar under each insect gives its level 3 class, the label its number of frames and an
-"M" if it was seen by both cameras.
+bar under each insect gives its class (`insectClass`; green = analysis sample), the
+label its number of frames and, if seen by both cameras, "M" and the number of
+matched frames.
 """
 
 import os
@@ -24,7 +25,7 @@ from . import __version__, paths
 
 # colour bar under each insect (RGB)
 CLASS_COLORS = {
-    "sharp, >= minFrames": (0, 160, 0),
+    "matched": (0, 160, 0),
     ">= minFrames": (30, 90, 230),
     "< minFrames": (240, 140, 0),
 }
@@ -158,14 +159,34 @@ def _pickDetection(trackIds, best):
     return sub.iloc[0]
 
 
-def insectClass(insects):
-    """Level 3 class of each insect (keys of `CLASS_COLORS`)."""
+def insectClass(insects, config):
+    """
+    Class of each insect (keys of `CLASS_COLORS`).
+
+    ``matched`` is the analysis sample (`analysis.addSampleFlags`: both cameras,
+    at least ``insects.analysis.minMatchedPairs`` matched frames); the others are
+    split by the level 3 frame minimum.
+    """
+    from .analysis import addSampleFlags
+
     cls = np.full(len(insects), "< minFrames", dtype=object)
-    enough = insects["enough_frames"].values.astype(bool)
-    sharp = insects["sharp"].values.astype(bool)
-    cls[enough] = ">= minFrames"
-    cls[enough & sharp] = "sharp, >= minFrames"
+    cls[insects["enough_frames"].values.astype(bool)] = ">= minFrames"
+    if len(insects):
+        cls[addSampleFlags(insects, config)["in_volume"].values] = "matched"
     return cls
+
+
+def classLegend(config, short=False):
+    """Legend text of every class of `CLASS_COLORS` (short: for narrow labels)."""
+    minFrames = config.insects.level3.minFramesLevel3
+    pairs = config.insects.analysis.minMatchedPairs
+    return {
+        "matched": (
+            "in sample" if short else f"sample: both cameras, >= {pairs} matched frames"
+        ),
+        ">= minFrames": f"other, >= {minFrames} frames",
+        "< minFrames": f"other, < {minFrames} frames",
+    }
 
 
 def _label(text):
@@ -215,7 +236,9 @@ def insectImage(insect, best, archives, maxSize=(150, 100)):
     im = crops[0]
     for crop in crops[1:]:
         im = tools.concatImgX(im, crop, background=_BACKGROUND)
-    text = "%i%s" % (insect["n_frames"], "M" if insect["matched"] else "")
+    text = "%i" % insect["n_frames"]
+    if insect["matched"]:
+        text += "M%i" % insect["n_matched_pairs"]
     shrink = int(np.ceil(max(im.shape[0] / maxSize[0], im.shape[1] / maxSize[1])))
     if shrink > 1:
         size = (max(1, im.shape[1] // shrink), max(1, im.shape[0] // shrink))
@@ -289,7 +312,8 @@ def createInsectQuicklook(
     font = ImageFont.truetype(f"{mplTtf}/DejaVuSans.ttf", 35)
     fontL = ImageFont.truetype(f"{mplTtf}/DejaVuSans.ttf", 16)
     totalWidth = (containerWidth + extra) * nTiles // nRows
-    maxHeight = (20 + extra + containerHeightMax) * nRows + 60
+    header = 100  # two lines: title and scale bar, legend
+    maxHeight = (20 + extra + containerHeightMax) * nRows + header + 10
     out = Image.new("RGB", (totalWidth, maxHeight), color=(255, 255, 255))
     draw = ImageDraw.Draw(out)
 
@@ -300,7 +324,7 @@ def createInsectQuicklook(
         with xr.open_dataset(l3) as ds:
             insects = ds.drop_dims("interval").to_dataframe().reset_index()
         nInsects = len(insects)
-        insects["class"] = insectClass(insects)
+        insects["class"] = insectClass(insects, config)
         best = {
             role: bestDetections(config, day, role) for role in ("leader", "follower")
         }
@@ -347,7 +371,7 @@ def createInsectQuicklook(
         for nRow in range(nRows):
             x = 0
             for tile in tiles[nCols * nRow : nCols * (nRow + 1)]:
-                out.paste(Image.fromarray(tile), (x, height * nRow + 50))
+                out.paste(Image.fromarray(tile), (x, height * nRow + header))
                 x += tile.shape[1] + extra
 
     # title with scale bar and colour legend
@@ -366,14 +390,14 @@ def createInsectQuicklook(
     draw.text((0, 0), title, (0, 0, 0), font=font)
     x = draw.textlength(title, font=font) + 15
     draw.line((x, 30, x + round(tenmm), 30), fill=0, width=5)
-    x += round(tenmm) + 40
-    minFrames = config.insects.level3.minFramesLevel3
-    for name, color in CLASS_COLORS.items():
-        draw.rectangle((x, 12, x + 40, 32), fill=color)
-        text = name.replace("minFrames", str(minFrames)) + " frames"
-        draw.text((x + 50, 0), text, (0, 0, 0), font=font)
+    x, y = 0, 45
+    for name, text in classLegend(config).items():
+        draw.rectangle((x, y + 12, x + 40, y + 32), fill=CLASS_COLORS[name])
+        draw.text((x + 50, y), text, (0, 0, 0), font=font)
         x += 50 + draw.textlength(text, font=font) + 40
-    draw.text((x, 0), "label: frames, M = both cameras", (0, 0, 0), font=font)
+    draw.text(
+        (x, y), "label: frames, M + number of matched frames", (0, 0, 0), font=font
+    )
 
     os.makedirs(os.path.dirname(fOut), exist_ok=True)
     out.save(fOut)
