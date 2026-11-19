@@ -142,8 +142,6 @@ def main():
         ax.set_xlabel("Malaise biomass (mg h$^{-1}$)")
         ax.set_ylabel(label)
         ax.set_ylim(ax.get_ylim()[0], ax.get_ylim()[1] * 4)
-        if col == "biomass_mg_per_h":
-            common.oneToOne(ax)
         if k == 0:
             ax.legend(loc="lower left", fontsize=6)
         common.panelLabel(ax, "bc"[k])
