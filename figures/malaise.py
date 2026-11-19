@@ -119,7 +119,9 @@ def main():
             va="top",
             fontsize=7,
         )
-        ax.legend(loc="lower right")
+        if col == "biomass_mg_per_h":
+            common.oneToOne(ax)
+        ax.legend(loc="center left" if col == "biomass_mg_per_h" else "lower right")
         ax.set_xlabel("Malaise biomass (mg h$^{-1}$)")
         ax.set_ylabel(label)
         common.panelLabel(ax, "bc"[k])

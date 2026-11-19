@@ -209,3 +209,22 @@ def plainLogTicks(ax, which="both"):
             axis.set_major_formatter(fmtr)
             axis.set_minor_locator(LogLocator(subs=(2, 5), numticks=20))
             axis.set_minor_formatter(fmtr)
+
+
+def oneToOne(ax):
+    """
+    Dashed 1:1 line on a log-log panel whose axes have the same unit.
+
+    Both axes get the same limits (the union of the current ones), so that the
+    offset from the line is the ratio of the two quantities.
+    """
+    lo = min(ax.get_xlim()[0], ax.get_ylim()[0])
+    hi = max(ax.get_xlim()[1], ax.get_ylim()[1])
+    ax.plot([lo, hi], [lo, hi], ls="--", color=GREY, lw=0.8, zorder=1, label="1:1")
+    ax.set_xlim(lo, hi)
+    ax.set_ylim(lo, hi)
+    if hi / lo > 300:  # minor tick labels would overlap
+        from matplotlib.ticker import NullFormatter
+
+        ax.xaxis.set_minor_formatter(NullFormatter())
+        ax.yaxis.set_minor_formatter(NullFormatter())
