@@ -18,7 +18,7 @@ from matplotlib.gridspec import GridSpec
 from VISSSlib import tools
 
 import common
-from visssinsects import bodywing, config as cfgModule, paths, quicklooks
+from visssinsects import bodywing, config as cfgModule, detection, paths, quicklooks
 
 FRAME = (1280, 1024)  # image size [px]
 INTERVAL = pd.Timedelta("10min")
@@ -135,9 +135,24 @@ def main():
     gs = GridSpec(3, 1, figure=fig, height_ratios=[1.6, 0.55, 0.55], hspace=0.3)
     top = gs[0].subgridspec(1, 3, width_ratios=[1, 1, 1.3], wspace=0.5)
 
-    # (a) detection on the sharpest leader frame
+    # (a) detection on a typical leader frame: body length and FWL of the frame closest
+    # to the Level 3 values of the insect (the same frame is used in panel b)
     lead = det["leader"]
-    best = lead.loc[lead["blur"].idxmax()]
+    opening = detection.bodyOpening(config)
+    misfit = []
+    for _, d in lead.iterrows():
+        im, ma = readCrop(d["archive"], d["pid"], archives)
+        cr = im.copy()
+        cr[ma == 0] = 255
+        f = bodywing.bodyWingFeatures(
+            cr, ma, None, config.calibration.slope, bodyOpening=opening
+        )
+        misfit.append(
+            abs(np.log(f["body_length"] / float(insect["body_length"])))
+            + abs(np.log(f["FWL"] / float(insect["FWL"])))
+        )
+    misfit = pd.Series(misfit, index=lead.index)
+    best = lead.loc[misfit.idxmin() if misfit.notna().any() else lead["blur"].idxmax()]
     img, mask = readCrop(best["archive"], best["pid"], archives)
     cnt, line = outline(mask)
     ax = fig.add_subplot(top[0])
@@ -172,13 +187,14 @@ def main():
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, 0.0), fontsize=6, ncol=1)
     common.panelLabel(ax, "a")
 
-    # (b) body/wing split on the frame with the longest valid FWL
-    # same (sharpest) frame as panel a
+    # (b) body/wing split on the same frame as panel a
     frameB = best
     imgB, maskB = readCrop(frameB["archive"], frameB["pid"], archives)
     crop = imgB.copy()
     crop[maskB == 0] = 255
-    geo = bodywing.bodyWingGeometry(crop, maskB, config.calibration.slope)
+    geo = bodywing.bodyWingGeometry(
+        crop, maskB, config.calibration.slope, bodyOpening=opening
+    )
     ax = fig.add_subplot(top[1])
     ax.imshow(imgB, cmap="gray", vmin=0, vmax=255)
     if geo is not None:
