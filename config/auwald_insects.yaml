@@ -164,7 +164,7 @@ insects:
       # method figure: example insect (sharp, matched, 26 frames per camera, body/wing split works on it;
       # on many small insects the grey-level split does not separate body and wings well)
       method:
-        insectId: 20240616-095000-001
+        insectId: 20240616-095000-005
         nTrackFrames: 8
         nPairs: 4
       # blur limits tested for the counts (0 = none); sharp = minBlur of level 3

@@ -327,6 +327,7 @@ def main():
             "methodFWL": common.fmt(float(insect["FWL"]), 1),
             "methodBodyLength": common.fmt(float(insect["body_length"]), 1),
             "methodBiomass": common.fmt(float(insect["biomass_mg"]), 2),
+            "methodBodyOpeningPercent": common.fmt(100 * opening),
         },
     )
 
