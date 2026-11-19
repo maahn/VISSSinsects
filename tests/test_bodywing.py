@@ -256,3 +256,12 @@ def test_open_body_keeps_small_masks():
     mask = np.zeros((10, 10), np.uint8)
     mask[4:6, 2:8] = 255  # 2 px thick: kernel below 2 px, unchanged
     assert np.array_equal(bodywing.openBody(mask, 0.6), mask)
+
+
+def test_open_body_mask_filling_crop():
+    # a dark region filling the whole crop has no background pixel; the crop edge
+    # counts as background (was an infinite distance and an OverflowError)
+    mask = np.full((17, 12), 255, np.uint8)
+    out = bodywing.openBody(mask, 0.6)
+    assert out.shape == mask.shape
+    assert out.any()

@@ -226,7 +226,10 @@ def openBody(bodyMask, fraction):
     numpy.ndarray
         Opened mask; unchanged if the ellipse would be smaller than 2 pixels.
     """
-    dist = cv2.distanceTransform((bodyMask > 0).astype(np.uint8), cv2.DIST_L2, 5)
+    # background border: outside the crop is background (a mask filling the whole
+    # crop has no zero pixel, and the distance transform would be infinite)
+    inside = np.pad((bodyMask > 0).astype(np.uint8), 1)
+    dist = cv2.distanceTransform(inside, cv2.DIST_L2, 5)
     size = int(round(fraction * 2 * dist.max()))
     if size < 2:
         return bodyMask
