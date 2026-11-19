@@ -6,25 +6,23 @@ processing parameters quoted in the text, all from the level 3 files and the set
 """
 
 import numpy as np
+import pandas as pd
 
 import common as c
+from visssinsects import analysis
 
 
 def frameLimitLoss(config, insects, intervals):
     """
-    Sharp insects and skipped frames of the season run with the original frame limit.
+    Insects and skipped frames of the season run with the original frame limit.
 
     Compares the analysis sample in the intervals usable in both runs, by day and at
     night (``config.insects.analysis.frameLimitReference``). Empty if not configured.
     """
-    import pandas as pd
-
-    from visssinsects import analysis
-
     ref = config.insects.analysis.get("frameLimitReference")
     if not ref:
         return {}
-    insOld = pd.read_pickle(ref.insects)
+    insOld = analysis.addSampleFlags(pd.read_pickle(ref.insects), config)
     ivOld = pd.read_pickle(ref.intervals)
     sample = config.insects.analysis.sample
     common = intervals.index[intervals["usable"].astype(bool)].intersection(
@@ -180,12 +178,45 @@ def main():
     m["procMatchedLevelThreePercent"] = c.fmt(100 * matched[level3].mean(), 1)
     m["procMatchedSharpPercent"] = c.fmt(100 * matched[sharp].mean(), 1)
     m["procMedianFramesLevelThree"] = c.fmt(insects.loc[level3, "n_frames"].median())
-    s = insects[sharp]
-    m["procMedianDmaxSharp"] = c.fmt(s["Dmax_max"].median(), 1)
-    m["procMedianFWLSharp"] = c.fmt(s["FWL"].median(), 1)
-    m["procMedianBodySharp"] = c.fmt(s["body_length"].median(), 1)
-    m["procMedianBiomassSharp"] = c.fmt(s["biomass_mg"].median(), 2)
+
+    # analysis sample: insects in the common volume (seen by both cameras in at least
+    # minMatchedPairs matched frames), in the usable intervals
+    usableStart = pd.DatetimeIndex(insects["interval_start"]).isin(
+        intervals.index[usable]
+    )
+    dayStart = (
+        daylight.reindex(pd.DatetimeIndex(insects["interval_start"])).fillna(False)
+    ).values
+    sample = analysis.selectInsects(insects, ins.analysis.sample) & usableStart
+    m["procMinMatchedPairs"] = c.fmt(ins.analysis.minMatchedPairs)
+    m["procNSample"] = c.fmt(sample.sum())
+    m["procNSampleDay"] = c.fmt((sample & dayStart).sum())
+    m["procNSampleNight"] = c.fmt((sample & ~dayStart).sum())
+    m["procSampleSharpPercent"] = c.fmt(100 * insects.loc[sample, "sharp"].mean())
+    # sharp insects outside the sample (one camera, or too few matched frames): could
+    # be added, but their sampling volume is not defined
+    extra = sharp & ~insects["in_volume"].astype(bool) & usableStart
+    m["procNSharpOutsideDay"] = c.fmt((extra & dayStart).sum())
+    m["procSharpOutsideDayPercent"] = c.fmt(
+        100 * (extra & dayStart).sum() / (sample & dayStart).sum()
+    )
+    s = insects[sample]
+    m["procMedianDmaxSample"] = c.fmt(s["Dmax_max"].median(), 1)
+    m["procMedianFWLSample"] = c.fmt(s["FWL"].median(), 1)
+    m["procMedianBodySample"] = c.fmt(s["body_length"].median(), 1)
+    m["procMedianBiomassSample"] = c.fmt(s["biomass_mg"].median(), 2)
     m["procFWLValidPercent"] = c.fmt(100 * np.isfinite(s["FWL"]).mean())
+    vol = analysis.observationVolume(s, config) * 1e3  # litres
+    m["procVolumeMedianL"] = c.fmt(vol.median(), 2)
+    m["procVolumeMaxL"] = c.fmt(
+        analysis.observationVolume(s.assign(Dmax_median=0.0), config).max() * 1e3, 2
+    )
+    m["procConcentrationDay"] = c.fmt(
+        analysis.concentration(insects, intervals, config, when="day"), 1
+    )
+    m["procConcentrationNight"] = c.fmt(
+        analysis.concentration(insects, intervals, config, when="night"), 1
+    )
 
     c.writeMacros("processing", m)
     print(m)

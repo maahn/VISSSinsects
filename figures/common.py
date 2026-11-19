@@ -94,6 +94,7 @@ def loadData(args):
         if args.cache:
             with open(args.cache, "wb") as f:
                 pickle.dump((insects, intervals), f)
+    insects = analysis.addSampleFlags(insects, config)
     setStyle()
     return config, insects, intervals
 

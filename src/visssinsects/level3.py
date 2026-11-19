@@ -102,9 +102,15 @@ def validLengths(detections, config):
     return bodyLength, FWL
 
 
-def insectFeatures(detections, nFrames, config):
+def insectFeatures(detections, nFrames, config, roles=None):
     """
     Features of one insect from its detections in one or both cameras.
+
+    The size (``Dmax``, area, body length, FWL) of an insect seen by both cameras is
+    taken from the sharper camera (larger median blur index). Sizes of the two cameras
+    agree about as well when one of them is blurred, but FWL is overestimated on
+    strongly blurred images (by about 25 % for a blur index of 40 against 860 in the
+    other camera; 2,340 matched insects of 4 days).
 
     Parameters
     ----------
@@ -117,6 +123,9 @@ def insectFeatures(detections, nFrames, config):
     config : addict.Dict
         Settings; ``config.calibration.slope`` is the calibration in pixel per
         micrometre (0.017 px/µm = 58.8 µm/px).
+    roles : list of str, optional
+        Camera role of each dataset (``leader``, ``follower``); default leader,
+        follower in this order.
 
     Returns
     -------
@@ -126,34 +135,43 @@ def insectFeatures(detections, nFrames, config):
         and ``FWL`` [mm] (quantile ``config.insects.level3.lengthQuantile`` of the
         valid values of the frames, see `validLengths`; 1 = maximum), ``n_FWL``
         (number of frames with a valid FWL), ``biomass_mg`` (NaN without FWL),
-        ``blur_median`` and the quality flags ``enough_frames`` and ``sharp``.
+        ``blur_median`` (of the sizing camera), ``blur_leader`` and
+        ``blur_follower`` (median blur index of each camera, NaN if it did not see
+        the insect), ``size_camera`` (role of the sizing camera) and the quality
+        flags ``enough_frames`` and ``sharp`` (sizing camera).
     """
     settings = config.insects.level3
     # calibration slope in pixel per micrometre (VISSSlib convention)
     mmPerPx = 1e-3 / config.calibration.slope
-
-    def collect(name):
-        return np.concatenate([d[name].values.astype(float) for d in detections])
+    if roles is None:
+        roles = ["leader", "follower"][: len(detections)]
+    blurs = [np.nanmedian(d["blur"].values.astype(float)) for d in detections]
+    best = int(np.nanargmax(blurs)) if np.isfinite(blurs).any() else 0
+    sizing = detections[best]
 
     times = np.concatenate([d["capture_time"].values for d in detections])
-    Dmax = collect("Dmax") * mmPerPx
-    bodyLength, FWL = validLengths(detections, config)
+    Dmax = sizing["Dmax"].values.astype(float) * mmPerPx
+    bodyLength, FWL = validLengths([sizing], config)
     quantile = settings.get("lengthQuantile", 1.0)
     FWLinsect = lengthStatistic(FWL, quantile)
-    blur = np.nanmedian(collect("blur"))
+    blur = blurs[best]
     nFramesMax = int(max(nFrames))
+    perCamera = dict(zip(roles, blurs))
     return {
         "start_time": times.min(),
         "end_time": times.max(),
         "n_frames": nFramesMax,
         "Dmax_max": np.nanmax(Dmax),
         "Dmax_median": np.nanmedian(Dmax),
-        "area_median": np.nanmedian(collect("area")) * mmPerPx**2,
+        "area_median": np.nanmedian(sizing["area"].values.astype(float)) * mmPerPx**2,
         "body_length": lengthStatistic(bodyLength, quantile),
         "FWL": FWLinsect,
         "n_FWL": len(FWL),
         "biomass_mg": biomass(FWLinsect, config),
         "blur_median": blur,
+        "blur_leader": perCamera.get("leader", np.nan),
+        "blur_follower": perCamera.get("follower", np.nan),
+        "size_camera": roles[best],
         "enough_frames": nFramesMax >= settings.minFramesLevel3,
         "sharp": bool(blur >= settings.minBlur),
     }
@@ -295,7 +313,9 @@ def insectTable(intervals, config):
     """
     result = []
     for group in insectGroups(intervals):
-        features = insectFeatures(group["detections"], group["frames"], config)
+        features = insectFeatures(
+            group["detections"], group["frames"], config, group["roles"]
+        )
         ids, sub, frames = group["ids"], group["rows"], group["frames"]
         camera = "both" if ids["leader"] and ids["follower"] else None
         camera = camera or ("leader" if ids["leader"] else "follower")
@@ -422,7 +442,8 @@ def processDay(config, day, skipExisting=False):
     ``n_frames`` (maximum over the cameras), ``n_frames_leader``,
     ``n_frames_follower``, ``Dmax_max``, ``Dmax_median`` [mm], ``area_median`` [mm²],
     ``body_length`` [mm], ``FWL`` [mm], ``biomass_mg``, ``blur_median``,
-    ``enough_frames``, ``sharp``. See `insectFeatures`.
+    ``blur_leader``, ``blur_follower``, ``size_camera``, ``enough_frames``,
+    ``sharp``. See `insectFeatures`.
 
     The interval table (dimension ``interval``, all 144 of the day) holds per camera
     role the status (observed, heavy_rain, no_video, failed, missing), the number of

@@ -106,10 +106,17 @@ insects:
     minDropFraction: 0.1
   # Season analysis (visssinsects.analysis)
   analysis:
-    # insect sample of all statistics (analysis.selectInsects): sharp insects have a known sampling volume
-    # (the depth of field) and can be separated from raindrops; blurred insects (sample level3, 11x more)
-    # are mostly light-attracted insects at night, and the diel cycle has the same shape (rho 0.96)
-    sample: sharp
+    # insect sample of all statistics (analysis.selectInsects): matched = seen by both cameras in at least
+    # minMatchedPairs matched frames, i.e. in the common observation volume, whose size is given by the geometry
+    # (analysis.observationVolume), whatever the blur. Sizes come from the sharper camera (level3.insectFeatures):
+    # on 2,340 matched insects (4 days) the blurrier camera agrees with the sharper one about as well as two sharp
+    # ones (FWL within 20 %: 50 vs 53 %), only FWL of strongly blurred images is ~25 % too large. The blur index
+    # mostly falls with insect size (FWL/Dmax 0.6 in all blur classes), so a blur limit would select small insects.
+    sample: matched
+    # minimum number of matched frames of an insect in the common volume. Daytime insects with fewer than 30 % of
+    # their frames matched (chance matches): 5.1 % at >= 1 pair, 3.5 % at 3, 1.4 % at 7 (at night 15, 10, 6 %);
+    # season run with the old frame limit: 6,930 / 4,929 / 3,813 daytime insects. Higher limits lose fast insects.
+    minMatchedPairs: 3
     # insects and intervals (pickled analysis.loadSeason tables) of the season run with the frame limit of the
     # original code (level1detect.maxMovingObjects 5), for the numbers of what that limit lost (figures/processing.py)
     frameLimitReference:

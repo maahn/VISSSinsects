@@ -74,7 +74,21 @@ def test_features_two_cameras_use_max_frames(config):
     b = detections([5.0] * 7, [2.0] * 7)
     feat = level3.insectFeatures([a, b], [2, 7], config)
     assert feat["n_frames"] == 7 and feat["enough_frames"]
-    assert feat["FWL"] == 5.0
+
+
+def test_features_size_from_sharper_camera(config):
+    # follower sharper: its sizes are used, the leader's blurred values are ignored
+    lead = detections([6.0] * 5, [3.0] * 5, blur=40.0, Dmax=150.0)
+    follow = detections([4.0] * 5, [2.0] * 5, blur=800.0, Dmax=100.0)
+    feat = level3.insectFeatures([lead, follow], [5, 5], config, ["leader", "follower"])
+    assert feat["FWL"] == 4.0 and feat["body_length"] == 2.0
+    assert feat["Dmax_max"] == pytest.approx(100 * 1e-3 / config.calibration.slope)
+    assert feat["size_camera"] == "follower"
+    assert feat["blur_median"] == 800.0 and feat["sharp"]
+    assert feat["blur_leader"] == 40.0 and feat["blur_follower"] == 800.0
+    # a follower-only insect
+    only = level3.insectFeatures([follow], [5], config, ["follower"])
+    assert only["size_camera"] == "follower" and np.isnan(only["blur_leader"])
 
 
 def test_features_reject_lengths_above_dmax(config):

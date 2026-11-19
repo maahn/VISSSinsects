@@ -252,3 +252,35 @@ def test_screening_and_rainFlag_statistics(config):
     assert np.isclose(flag["hit_rate"], 0.5)
     assert flag["n_rain"] == 6
     assert np.isclose(flag["false_alarm_far"], 1 / flag["n_far"])
+
+
+def test_matched_sample_needs_both_cameras_and_pairs(config):
+    n = config.insects.analysis.minMatchedPairs
+    ins = _insects(
+        ["2024-07-01 00:00"] * 4,
+        camera=["both", "both", "leader", "both"],
+        n_matched_pairs=[n, n - 1, 0, n + 5],
+        sharp=[True, True, True, False],
+    )
+    ins = analysis.addSampleFlags(ins, config)
+    assert ins["in_volume"].tolist() == [True, False, False, True]
+    # blur does not matter for the matched sample
+    assert analysis.selectInsects(ins, "matched").sum() == 2
+
+
+def test_concentration(config):
+    # one insect of size 0 seen for 1 s (fps matched frames) in one usable interval
+    iv = _intervals(periods=1)
+    iv["daylight"] = True
+    ins = _insects(
+        ["2024-07-01 00:00"],
+        camera=["both"],
+        n_matched_pairs=[config.fps],
+        Dmax_median=[0.0],
+    )
+    ins = analysis.addSampleFlags(ins, config)
+    volume = analysis.observationVolume(ins, config).iloc[0]
+    # 75 x 75 x 60 mm, slightly less with the camera alignment
+    assert 0.3e-3 < volume < 0.35e-3
+    conc = analysis.concentration(ins, iv, config)
+    assert conc == pytest.approx(1 / volume / 600)

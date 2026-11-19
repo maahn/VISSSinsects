@@ -19,8 +19,8 @@ def main():
 
     counts = analysis.intervalCounts(insects, intervals, sample)
     cycle = analysis.dielCycle(counts, intervals, binH)
-    # all insects of at least minFramesLevel3 frames, any blur: only for the sample size
-    # and the shape of the cycle
+    # all insects of at least minFramesLevel3 frames, in or outside the common volume:
+    # only for the sample size and the shape of the cycle
     cycleAll = analysis.dielCycle(
         analysis.intervalCounts(insects, intervals, "level3"), intervals, binH
     )
@@ -38,7 +38,7 @@ def main():
         zorder=2,
     )
     ax.set_yscale("log")
-    ax.set_ylabel("Sharp insects per observed hour")
+    ax.set_ylabel("Insects per observed hour")
     ax.set_xlabel("Local mean solar time (h)")
     common.shadeNight(ax, window)
     ax.axvline(12, color="0.5", lw=0.6, ls=":")
@@ -71,11 +71,12 @@ def main():
         sel.groupby("interval")["start_time"].diff().dt.total_seconds()
     )  # within one interval only
     perInterval = sel.groupby("interval").size()
-    # frames per insect (time in view) of small and large sharp insects by day and
-    # night, and the blur of the blurred insects (distance from the focal planes)
+    # frames per insect (time in view) of small and large insects by day and night,
+    # and the blur of the insects outside the common volume (seen by one camera:
+    # distance from its focal plane)
     large = sel["Dmax_max"] > config.insects.analysis.figures.dielLargeDmaxMm
     blurred = insects[
-        analysis.selectInsects(insects, "level3") & ~insects["sharp"].astype(bool)
+        analysis.selectInsects(insects, "level3") & ~insects["in_volume"].astype(bool)
     ]
     bStart = pd.DatetimeIndex(blurred["interval_start"])
     blurred = blurred[bStart.isin(intervals.index[intervals["usable"].astype(bool)])]
@@ -95,7 +96,7 @@ def main():
         frames[f"dielFramesLarge{key}"] = common.fmt(
             sel.loc[when & large, "n_frames"].median()
         )
-        frames[f"dielBlurBlurred{key}"] = common.fmt(
+        frames[f"dielBlurOutside{key}"] = common.fmt(
             blurred.loc[bDay == isDay, "blur_median"].median()
         )
     frames["dielLargeDmaxMm"] = common.fmt(
@@ -103,13 +104,13 @@ def main():
     )
     macros = {
         "dielNLevelThree": common.fmt(nAll),
-        "dielNSharp": common.fmt(nSample),
-        "dielNSharpDay": common.fmt(nDay),
-        "dielNSharpNight": common.fmt(nNight),
-        "dielBlurredFactor": common.fmt(nAll / nSample),
-        "dielBlurredFactorDay": common.fmt(dayAll["n"].sum() / nDay, 1),
-        "dielBlurredFactorNight": common.fmt(nightAll["n"].sum() / nNight),
-        "dielBlurredShapeRho": common.fmt(rhoShape, 2),
+        "dielNSample": common.fmt(nSample),
+        "dielNSampleDay": common.fmt(nDay),
+        "dielNSampleNight": common.fmt(nNight),
+        "dielOutsideFactor": common.fmt(nAll / nSample),
+        "dielOutsideFactorDay": common.fmt(dayAll["n"].sum() / nDay, 1),
+        "dielOutsideFactorNight": common.fmt(nightAll["n"].sum() / nNight),
+        "dielOutsideShapeRho": common.fmt(rhoShape, 2),
         "dielNightSharePercent": common.fmt(nNight / (nDay + nNight) * 100),
         "dielRateDay": common.fmt(rateDay, 1),
         "dielRateNight": common.fmt(rateNight, 1),

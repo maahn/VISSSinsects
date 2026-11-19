@@ -65,7 +65,36 @@ def loadSeason(config, days=None):
     rise = sun["sunrise"].dt.tz_localize(None).values
     sets = sun["sunset"].dt.tz_localize(None).values
     intervals["daylight"] = (centre.values >= rise) & (centre.values < sets)
+    insects = addSampleFlags(insects, config)
     return insects, intervals
+
+
+def addSampleFlags(insects, config):
+    """
+    Add ``in_volume``: the insect was seen by both cameras in the common volume.
+
+    An insect is in the common observation volume if both cameras saw it in at
+    least ``config.insects.analysis.minMatchedPairs`` matched frames. Its sampling
+    volume is then defined by the geometry (`observationVolume`), whatever its blur;
+    fewer shared frames are more often chance matches of two blurred objects.
+
+    Parameters
+    ----------
+    insects : pandas.DataFrame
+        Level 3 insects.
+    config : addict.Dict
+        Settings.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Copy with the column ``in_volume``.
+    """
+    insects = insects.copy()
+    insects["in_volume"] = (insects["camera"] == "both") & (
+        insects["n_matched_pairs"] >= config.insects.analysis.minMatchedPairs
+    )
+    return insects
 
 
 def selectInsects(insects, sample, minBlur=None):
@@ -75,10 +104,11 @@ def selectInsects(insects, sample, minBlur=None):
     Parameters
     ----------
     insects : pandas.DataFrame
-        Level 3 insects.
+        Level 3 insects (with ``in_volume``, see `addSampleFlags`, for ``matched``).
     sample : str
-        ``all``, ``level3`` (at least ``minFramesLevel3`` frames, any blur) or
-        ``sharp`` (level3 and sharp; FWL and biomass are meaningful only for these).
+        ``all``, ``level3`` (at least ``minFramesLevel3`` frames, any blur),
+        ``sharp`` (level3 and sharp) or ``matched`` (in the common observation
+        volume, see `addSampleFlags`; any blur, sized from the sharper camera).
     minBlur : float, optional
         Keep only insects with ``blur_median >= minBlur`` (in addition to the
         sample). None or 0 keeps all.
@@ -93,6 +123,8 @@ def selectInsects(insects, sample, minBlur=None):
         mask = insects["enough_frames"].astype(bool)
     elif sample == "sharp":
         mask = insects["enough_frames"].astype(bool) & insects["sharp"].astype(bool)
+    elif sample == "matched":
+        mask = insects["in_volume"].astype(bool)
     else:
         raise ValueError(f"unknown sample {sample}")
     if minBlur:
@@ -184,6 +216,81 @@ def intervalSums(insects, intervals, column, sample="sharp", when="all"):
     sums = sums.reindex(intervals.index[keep], fill_value=0.0)
     sums.index.name = "interval"
     return sums
+
+
+def observationVolume(insects, config):
+    """
+    Common observation volume of both cameras for every insect [m³].
+
+    The volume in which an insect of its size (``Dmax_median``) is completely seen by
+    both cameras (``VISSSlib.distributions.observationVolume``), with the camera
+    alignment of its day (``config.rotate``).
+
+    Parameters
+    ----------
+    insects : pandas.DataFrame
+        Level 3 insects.
+    config : addict.Dict
+        Settings.
+
+    Returns
+    -------
+    pandas.Series
+        Volume [m³], index of ``insects``.
+    """
+    from VISSSlib import distributions, tools
+
+    mmPerPx = 1e-3 / config.calibration.slope
+    Dpx = insects["Dmax_median"].values / mmPerPx
+    day = pd.DatetimeIndex(insects["interval_start"]).normalize()
+    volume = np.full(len(insects), np.nan)
+    for d in np.unique(day):
+        sel = day == d
+        rot, _ = tools.getPrevRotationEstimate(
+            np.datetime64(pd.Timestamp(d) + pd.Timedelta("12h")),
+            "transformation",
+            config,
+        )
+        volume[sel] = distributions.observationVolume(
+            Dpx[sel],
+            config.frame_width,
+            config.frame_height,
+            rot["camera_phi"],
+            rot["camera_theta"],
+            rot["camera_Ofz"],
+        )
+    return pd.Series(volume * (mmPerPx * 1e-3) ** 3, index=insects.index)
+
+
+def concentration(insects, intervals, config, when="all"):
+    """
+    Mean number of insects per cubic metre in the common observation volume.
+
+    The time-averaged concentration is the sum over the insects in the volume of
+    their time in the volume (matched frames / frame rate) divided by their
+    observation volume, divided by the usable time.
+
+    Parameters
+    ----------
+    insects, intervals : pandas.DataFrame
+        From `loadSeason`.
+    config : addict.Dict
+        Settings.
+    when : str, optional
+        ``all``, ``day`` or ``night``, see `intervalCounts`.
+
+    Returns
+    -------
+    float
+        Insects per m³.
+    """
+    counts = intervalCounts(insects, intervals, "matched", when=when)
+    sel = insects[selectInsects(insects, "matched")]
+    sel = sel[pd.DatetimeIndex(sel["interval_start"]).isin(counts.index)]
+    seconds = sel["n_matched_pairs"] / config.fps
+    volume = observationVolume(sel, config)
+    usable = len(counts) * INTERVAL.total_seconds()
+    return float((seconds / volume).sum() / usable)
 
 
 def dielCycle(counts, intervals, binHours=1):

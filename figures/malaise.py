@@ -1,4 +1,4 @@
-"""Weekly Malaise samples vs the VISSS daytime rate (counts and sharp biomass)."""
+"""Weekly Malaise samples vs the VISSS daytime rate (counts and biomass)."""
 
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
@@ -14,7 +14,7 @@ NAME = "malaise"
 def vissSamples(insects, intervals, malaise, sample, when="day"):
     """VISSS rates per Malaise sample, with the coverage of the whole period."""
     counts = analysis.intervalCounts(insects, intervals, sample, when=when)
-    sums = analysis.intervalSums(insects, intervals, "biomass_mg", "sharp", when=when)
+    sums = analysis.intervalSums(insects, intervals, "biomass_mg", sample, when=when)
     both = pd.concat([counts, sums], axis=1)
     out = analysis.periodTotals(both, intervals, malaise["start"], malaise["end"])
     # coverage of the whole period by usable intervals (day and night)
@@ -61,7 +61,7 @@ def main():
     series = [
         ("malaise_mg_per_h", "Malaise biomass", common.VERMILLION),
         ("n_per_h", "VISSS count", common.BLUE),
-        ("biomass_mg_per_h", "VISSS sharp biomass (FWL)", common.GREEN),
+        ("biomass_mg_per_h", "VISSS biomass (FWL)", common.GREEN),
     ]
     fig = plt.figure(figsize=(common.WIDTH, 6.6), constrained_layout=True)
     gs = fig.add_gridspec(2, 2, height_ratios=[1, 1])
@@ -85,7 +85,7 @@ def main():
         ),
         (
             "biomass_mg_per_h",
-            "VISSS sharp daytime biomass (mg h$^{-1}$)",
+            "VISSS daytime biomass (mg h$^{-1}$)",
             common.GREEN,
             "Biomass",
         ),

@@ -1,4 +1,4 @@
-"""Size-resolved diel cycle (sharp insects): biomass and body length classes."""
+"""Size-resolved diel cycle (analysis sample): biomass and body length classes."""
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -33,7 +33,9 @@ def main():
     macros = {}
     cmap = plt.get_cmap("viridis")
     for k, (ax, (col, bins, unit, title)) in enumerate(zip(axes, panels)):
-        counts = analysis.intervalCounts(insects, intervals, "sharp", by=col, bins=bins)
+        counts = analysis.intervalCounts(
+            insects, intervals, config.insects.analysis.sample, by=col, bins=bins
+        )
         cycle = analysis.dielCycle(counts, intervals, binH)
         nPer = counts.sum()
         small = nPer[nPer < fig_cfg.minClassInsects]
@@ -77,7 +79,7 @@ def main():
     axes[1].set_xticks(range(0, 25, 3))
     common.saveFigure(fig, NAME)
 
-    sharp = insects[analysis.selectInsects(insects, "sharp")]
+    sharp = insects[analysis.selectInsects(insects, config.insects.analysis.sample)]
     macros["dielSizeNBiomass"] = common.fmt(sharp["biomass_mg"].notna().sum())
     macros["dielSizeNLength"] = common.fmt(
         (sharp["body_length"] < fig_cfg.bodyLengthBinsMm[-1]).sum()
