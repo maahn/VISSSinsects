@@ -6,6 +6,7 @@
 #   sbatch --array=82 scripts/slurm/season.sh      # one day (test)
 #   sbatch --export=ALL,STEPS=detect,FORCE=--force scripts/slurm/season.sh  # redo detection only
 #   sbatch --export=ALL,STEPS="detect track",FORCE="--force --redo-above 5" scripts/slurm/season.sh  # redo only videos that had frames above the old limit
+#   sbatch --export=ALL,STEPS="bodywing track",FORCE=--force scripts/slurm/season.sh  # new body/wing split, then rematch.sh
 #   sbatch --export=ALL,STEPS=quicklook scripts/slurm/season.sh             # quicklooks only
 #   sbatch --export=ALL,STEPS=grouping scripts/slurm/season.sh              # grouping quicklooks only
 #
