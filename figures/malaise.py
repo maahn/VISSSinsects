@@ -27,6 +27,42 @@ def vissSamples(insects, intervals, malaise, sample, when="day"):
     return out
 
 
+def trapRateMacros(config, insects, intervals, weekly):
+    """Effective trap sampling rate from the daytime VISSS biomass concentration."""
+    cfg = config.insects.analysis.figures.malaise
+    X = analysis.concentrationIntegrals(
+        insects, intervals, config, weekly["start"], weekly["end"], "biomass_mg"
+    )
+    ok = (X[["cover_day", "cover_night"]] >= cfg.trapMinCoverage).all(axis=1).values
+    M = weekly["biomass_g"].values[ok] * 1000  # mg
+    Xd, Xn = X["X_day"].values[ok], X["X_night"].values[ok]
+    day = analysis.trapRate(M, Xd, cfg.trapNBoot)
+    both = analysis.trapRate(M, Xd + Xn, cfg.trapNBoot)
+    late = weekly["start"].dt.tz_localize(None) >= pd.Timestamp(cfg.trapLateSeason)
+    late = late.values[ok]
+    print(
+        "trap rate (day) [m3/h]:", day["k"] * 3600, day["k16"] * 3600, day["k84"] * 3600
+    )
+    print("catch / prediction:", np.round(day["ratio"], 2))
+    m3h = lambda v: common.fmt(round(v * 3600, -1))  # noqa: E731, m3/h to 10
+    return {
+        "malTrapN": common.fmt(ok.sum()),
+        "malTrapRate": m3h(day["k"]),
+        "malTrapRateLow": m3h(day["k16"]),
+        "malTrapRateHigh": m3h(day["k84"]),
+        "malTrapRtwo": common.fmt(day["r2"], 2),
+        "malTrapRtwoNight": common.fmt(both["r2"], 2),
+        "malTrapNightSharePercent": common.fmt(100 * Xn.sum() / (Xd + Xn).sum()),
+        "malTrapRatioEarlyMin": common.fmt(day["ratio"][~late].min(), 2),
+        "malTrapRatioEarlyMax": common.fmt(day["ratio"][~late].max(), 2),
+        "malTrapRatioLateMin": common.fmt(day["ratio"][late].min(), 2),
+        "malTrapRatioLateMax": common.fmt(day["ratio"][late].max(), 2),
+        "malTrapRatioEarlyMedian": common.fmt(np.median(day["ratio"][~late]), 2),
+        "malTrapRatioLateMedian": common.fmt(np.median(day["ratio"][late]), 2),
+        "malTrapNLate": common.fmt(late.sum()),
+    }
+
+
 def main():
     args = common.parseArgs(__doc__)
     config, insects, intervals = common.loadData(args)
@@ -142,6 +178,7 @@ def main():
     macros["malCoveragePerSample"] = ", ".join(
         f"{int(r.sample)}: {r.coverage_all * 100:.0f}\\%" for r in weekly.itertuples()
     )
+    macros.update(trapRateMacros(config, insects, intervals, weekly))
     common.writeMacros(NAME, macros)
     cov = weekly[["sample", "coverage_all", "coverage", "observed_h", "observed_all_h"]]
     print(cov.to_string())

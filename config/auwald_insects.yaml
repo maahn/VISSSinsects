@@ -161,6 +161,12 @@ insects:
         # hourly samples (11-14 June) are at most this long [h]; weekly samples at least minWeeklyH
         maxHourlyH: 2
         minWeeklyH: 100
+        # effective trap sampling rate (weekly catch vs daytime VISSS biomass
+        # concentration integral): samples need this usable share by day and night,
+        # bootstrap size, and the start of the late season for the catch/prediction ratio
+        trapMinCoverage: 0.5
+        trapNBoot: 2000
+        trapLateSeason: '2024-09-01'
       # method figure: example insect (sharp, matched, 26 frames per camera, body/wing split works on it;
       # on many small insects the grey-level split does not separate body and wings well)
       method:

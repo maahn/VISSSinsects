@@ -284,3 +284,35 @@ def test_concentration(config):
     assert 0.3e-3 < volume < 0.35e-3
     conc = analysis.concentration(ins, iv, config)
     assert conc == pytest.approx(1 / volume / 600)
+
+
+def test_concentration_integrals_fill_gaps(config):
+    # 4 daylight intervals, 2 usable; one insect (1 s, size 0) in a usable one
+    iv = _intervals(periods=4)
+    iv["daylight"] = True
+    iv["usable"] = [True, True, False, False]
+    ins = _insects(["2024-07-01 00:00"], camera=["both"], n_matched_pairs=[config.fps])
+    ins["Dmax_median"] = 0.0
+    ins["biomass_mg"] = 2.0
+    ins = analysis.addSampleFlags(ins, config)
+    volume = analysis.observationVolume(ins, config).iloc[0]
+    X = analysis.concentrationIntegrals(
+        ins, iv, config, [iv.index[0]], [iv.index[-1] + pd.Timedelta("10min")]
+    )
+    # observed mean 0.5 / V per interval, times 4 intervals
+    assert X["X_day"].iloc[0] == pytest.approx(2 / volume)
+    assert X["cover_day"].iloc[0] == 0.5
+    assert np.isnan(X["X_night"].iloc[0])
+    Xb = analysis.concentrationIntegrals(
+        ins, iv, config, [iv.index[0]], [iv.index[-1]], "biomass_mg"
+    )
+    assert Xb["X_day"].iloc[0] == pytest.approx(3 * 2 * 0.5 / volume)
+
+
+def test_trap_rate():
+    X = np.array([1.0, 2.0, 3.0, 4.0])
+    r = analysis.trapRate(5 * X, X, nBoot=50)
+    assert r["k"] == pytest.approx(5)
+    assert r["r2"] == pytest.approx(1)
+    assert r["k16"] == pytest.approx(5) and r["k84"] == pytest.approx(5)
+    assert np.allclose(r["ratio"], 1)

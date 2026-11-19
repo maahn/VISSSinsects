@@ -293,6 +293,97 @@ def concentration(insects, intervals, config, when="all"):
     return float((seconds / volume).sum() / usable)
 
 
+def concentrationIntegrals(insects, intervals, config, starts, ends, column=None):
+    """
+    Time integral of the concentration by day and night for time periods.
+
+    The integral over a part of the day (daylight or night) within a period is the
+    mean over its usable intervals of the per-interval integral, times the number
+    of intervals of that part, so gaps are filled with the observed mean.
+
+    Parameters
+    ----------
+    insects, intervals : pandas.DataFrame
+        From `loadSeason`.
+    config : addict.Dict
+        Settings.
+    starts, ends : sequence of datetime
+        Periods [start, end) in UTC; intervals count if they start inside.
+    column : str, optional
+        Insect column to weight with (e.g. ``biomass_mg``); None counts insects.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per period: ``X_day``, ``X_night`` [s m⁻³, times the unit of
+        ``column``] and ``cover_day``, ``cover_night`` (usable share).
+    """
+    sel = insects[selectInsects(insects, "matched")]
+    sel = sel[pd.DatetimeIndex(sel["interval_start"]).isin(intervals.index)]
+    weight = 1.0 if column is None else sel[column]
+    contrib = sel["n_matched_pairs"] / config.fps / observationVolume(sel, config)
+    perInterval = (contrib * weight).groupby(sel["interval_start"]).sum()
+    starts = pd.DatetimeIndex(pd.to_datetime(starts))
+    ends = pd.DatetimeIndex(pd.to_datetime(ends))
+    if starts.tz is not None:
+        starts, ends = starts.tz_localize(None), ends.tz_localize(None)
+    usable = intervals["usable"].astype(bool).values
+    light = intervals["daylight"].astype(bool).values
+    rows = []
+    for start, end in zip(starts, ends):
+        inside = (intervals.index >= start) & (intervals.index < end)
+        # intervals missing from the table (no data at all) are split between day
+        # and night like the existing ones
+        scale = ((end - start) / INTERVAL) / max(inside.sum(), 1)
+        row = {}
+        for name, part in (("day", light), ("night", ~light)):
+            obs = intervals.index[inside & usable & part]
+            n = (inside & part).sum() * scale
+            mean = perInterval.reindex(obs).fillna(0).mean() if len(obs) else np.nan
+            row[f"X_{name}"] = mean * n  # per-interval integral is s / V
+            row[f"cover_{name}"] = len(obs) / n if n else np.nan
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def trapRate(catch, integral, nBoot=2000, seed=0):
+    """
+    Effective sampling rate of a trap from the VISSS concentration.
+
+    Least squares through the origin of ``catch = k * integral``, with a bootstrap
+    over the periods.
+
+    Parameters
+    ----------
+    catch : array_like
+        Catch per period (e.g. mg).
+    integral : array_like
+        Time integral of the concentration per period (`concentrationIntegrals`,
+        same unit as ``catch`` times s m⁻³).
+    nBoot : int, optional
+        Bootstrap samples.
+    seed : int, optional
+        Random seed.
+
+    Returns
+    -------
+    dict
+        ``k`` [m³ s⁻¹], ``k16``, ``k84`` (68 % bootstrap range), ``r2``,
+        ``ratio`` (catch / prediction per period).
+    """
+    M = np.asarray(catch, float)
+    X = np.asarray(integral, float)
+    k = (M * X).sum() / (X * X).sum()
+    rng = np.random.default_rng(seed)
+    boot = []
+    for _ in range(nBoot):
+        i = rng.integers(0, len(M), len(M))
+        boot.append((M[i] * X[i]).sum() / (X[i] * X[i]).sum())
+    k16, k84 = np.percentile(boot, [16, 84])
+    r2 = 1 - ((M - k * X) ** 2).sum() / ((M - M.mean()) ** 2).sum()
+    return {"k": k, "k16": k16, "k84": k84, "r2": r2, "ratio": M / (k * X)}
+
+
 def dielCycle(counts, intervals, binHours=1):
     """
     Mean diel cycle of the insect rate in local mean solar time.
