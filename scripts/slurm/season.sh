@@ -11,7 +11,7 @@
 #   sbatch --export=ALL,STEPS=grouping scripts/slurm/season.sh              # grouping quicklooks only
 #
 #SBATCH --job-name=insects
-#SBATCH --partition=pq2
+#SBATCH --partition=pq1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=64

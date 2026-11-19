@@ -10,7 +10,7 @@
 # Array task i processes every NTASKS-th video (line number modulo NTASKS = i).
 #
 #SBATCH --job-name=insects-detect
-#SBATCH --partition=pq2
+#SBATCH --partition=pq1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=64
