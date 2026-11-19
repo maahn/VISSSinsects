@@ -121,6 +121,9 @@ insects:
     # Paper figures (figures/*.py)
     figures:
       dielBinHours: 1
+      # Dmax limit [mm] between small and large sharp insects for the track length by day and night
+      # (small insects are not seen longer at night, larger ones are: lingering at the light)
+      dielLargeDmaxMm: 2.5
       # size-resolved diel cycle (sharp sample): class edges, chosen so that every class holds >= minClassInsects.
       # (after the Dmax fix: >= 1 mg 2469, >= 5 mm 997 insects; finer upper classes had < 200)
       dielSize:

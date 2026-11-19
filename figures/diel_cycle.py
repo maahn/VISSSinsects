@@ -71,6 +71,36 @@ def main():
         sel.groupby("interval")["start_time"].diff().dt.total_seconds()
     )  # within one interval only
     perInterval = sel.groupby("interval").size()
+    # frames per insect (time in view) of small and large sharp insects by day and
+    # night, and the blur of the blurred insects (distance from the focal planes)
+    large = sel["Dmax_max"] > config.insects.analysis.figures.dielLargeDmaxMm
+    blurred = insects[
+        analysis.selectInsects(insects, "level3") & ~insects["sharp"].astype(bool)
+    ]
+    bStart = pd.DatetimeIndex(blurred["interval_start"])
+    blurred = blurred[bStart.isin(intervals.index[intervals["usable"].astype(bool)])]
+    bDay = (
+        intervals["daylight"]
+        .astype(bool)
+        .reindex(pd.DatetimeIndex(blurred["interval_start"]))
+    )
+    bDay = bDay.values
+    frames = {}
+    for key, isDay in (("Day", True), ("Night", False)):
+        when = sel["daylight"] == isDay
+        frames[f"dielFrames{key}"] = common.fmt(sel.loc[when, "n_frames"].median())
+        frames[f"dielFramesSmall{key}"] = common.fmt(
+            sel.loc[when & ~large, "n_frames"].median()
+        )
+        frames[f"dielFramesLarge{key}"] = common.fmt(
+            sel.loc[when & large, "n_frames"].median()
+        )
+        frames[f"dielBlurBlurred{key}"] = common.fmt(
+            blurred.loc[bDay == isDay, "blur_median"].median()
+        )
+    frames["dielLargeDmaxMm"] = common.fmt(
+        config.insects.analysis.figures.dielLargeDmaxMm, 1
+    )
     macros = {
         "dielNLevelThree": common.fmt(nAll),
         "dielNSharp": common.fmt(nSample),
@@ -104,6 +134,7 @@ def main():
         "dielDmaxDay": common.fmt(sel.loc[sel["daylight"], "Dmax_max"].median(), 1),
         "dielDmaxNight": common.fmt(sel.loc[~sel["daylight"], "Dmax_max"].median(), 1),
     }
+    macros.update(frames)
     common.writeMacros(NAME, macros)
     print(cycle[["hour", "mean", "se", "n_days"]].to_string())
 
