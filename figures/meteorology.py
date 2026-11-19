@@ -1,4 +1,4 @@
-"""Daytime insect rate vs weather: daily and interval scale (analysis sample, config.insects.analysis.sample)."""
+"""Insect rate by day and at night vs weather: daily and interval scale (analysis sample)."""
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -44,33 +44,41 @@ def main():
     axes = axes.ravel()
     for k, (col, (label, short)) in enumerate(DAILY.items()):
         ax = axes[k]
-        d = daily["day"]
-        x, y = d[col], d["n_per_h"]
-        ax.plot(x, y, ".", color="0.65", ms=4, zorder=2)
-        b = analysis.binnedMedian(x, y, settings.nBins, settings.minBinCount)
-        ax.errorbar(
-            b["x"],
-            b["median"],
-            yerr=[b["median"] - b["q25"], b["q75"] - b["median"]],
-            fmt="o-",
-            color=common.BLUE,
-            ms=4,
-            capsize=2,
-            zorder=3,
+        texts = []
+        for when, color, name in (
+            ("day", common.BLUE, ""),
+            ("night", common.PURPLE, "Night"),
+        ):
+            d = daily[when]
+            x, y = d[col], d["n_per_h"]
+            ax.plot(x, y, ".", color=color, alpha=0.35, ms=4, zorder=2)
+            b = analysis.binnedMedian(x, y, settings.nBins, settings.minBinCount)
+            ax.errorbar(
+                b["x"],
+                b["median"],
+                yerr=[b["median"] - b["q25"], b["q75"] - b["median"]],
+                fmt="o-",
+                color=color,
+                ms=4,
+                capsize=2,
+                zorder=3,
+                label="Day" if when == "day" else "Night",
+            )
+            rho, p, n = analysis.spearman(x, y)
+            ptxt = "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
+            texts.append(f"{when}: $\\rho$ = {rho:.2f}, {ptxt}")
+            macros[f"met{name}{short}Rho"] = common.fmt(rho, 2)
+            macros[f"met{name}{short}P"] = common.fmtP(p)
+            macros[f"met{name}{short}N"] = common.fmt(n)
+        ax.text(
+            0.03, 0.97, "\n".join(texts), transform=ax.transAxes, va="top", fontsize=7
         )
-        rho, p, n = analysis.spearman(x, y)
-        ax.text(0.03, 0.97, statText(rho, p, n), transform=ax.transAxes, va="top")
         ax.set_xlabel(label)
-        ax.set_ylabel("Daytime insects per hour")
-        ax.set_ylim(0, None)
+        ax.set_ylabel("Insects per hour")
+        ax.set_yscale("log")
+        common.plainLogTicks(ax, "y")
         common.panelLabel(ax, "abcdef"[k])
-        macros[f"met{short}Rho"] = common.fmt(rho, 2)
-        macros[f"met{short}P"] = common.fmtP(p)
-        macros[f"met{short}N"] = common.fmt(n)
-        rhoN, pN, nN = analysis.spearman(daily["night"][col], daily["night"]["n_per_h"])
-        macros[f"metNight{short}Rho"] = common.fmt(rhoN, 2)
-        macros[f"metNight{short}P"] = common.fmtP(pN)
-        macros[f"metNight{short}N"] = common.fmt(nN)
+    axes[0].legend(loc="lower right")
 
     # interval scale, daytime, stratified by local solar time of day
     counts = analysis.intervalCounts(
@@ -106,20 +114,39 @@ def main():
         macros[f"metInt{name.capitalize()}Rho"] = common.fmt(rho, 2)
         macros[f"metInt{name.capitalize()}P"] = common.fmtP(p)
         macros[f"metInt{name.capitalize()}N"] = common.fmt(n)
-    ax.legend(loc="upper left", title="Local solar time (daylight only)")
-    ax.set_xlabel("Temperature of the 10-min interval (°C)")
-    ax.set_ylabel("Daytime insects per hour")
-    ax.set_ylim(0, None)
-    ax.set_ylim(0, ax.get_ylim()[1] * 1.3)
-    common.panelLabel(ax, "f")
-    common.saveFigure(fig, NAME)
-
-    # night sensitivity of the interval-scale relation and the overall numbers
+    # night: all intervals between sunset and sunrise
     cn = analysis.intervalCounts(
         insects, intervals, config.insects.analysis.sample, when="night"
     )
     metaN = intervals.loc[cn.index]
-    rho, p, n = analysis.spearman(metaN["temperature_degC"], cn["n"])
+    x, y = metaN["temperature_degC"], cn["n"] * 6.0
+    b = analysis.binnedMedian(x, y, settings.nBins, settings.minBinCount)
+    rho, p, n = analysis.spearman(x, y)
+    ax.errorbar(
+        b["x"],
+        b["mean"],
+        yerr=b["se"],
+        fmt="s-",
+        color=common.PURPLE,
+        ms=3,
+        capsize=1.5,
+        lw=1,
+        alpha=0.9,
+        label=f"night: $\\rho$ = {rho:.2f}, n = {n}",
+    )
+    ax.set_xlabel("Temperature of the 10-min interval (°C)")
+    ax.set_ylabel("Insects per hour")
+    ax.set_yscale("log")
+    # room for the legend above the curves
+    lo, hi = ax.get_ylim()
+    ax.set_ylim(lo, hi * (hi / lo) ** 0.6)
+    ax.legend(loc="upper left", title="Local solar time", fontsize=6.5)
+    ax.yaxis.set_minor_formatter(plt.NullFormatter())
+    common.plainLogTicks(ax, "y")
+    common.panelLabel(ax, "f")
+    common.saveFigure(fig, NAME)
+
+    # overall numbers
     macros["metIntNightRho"] = common.fmt(rho, 2)
     macros["metIntNightP"] = common.fmtP(p)
     macros["metIntNightN"] = common.fmt(n)

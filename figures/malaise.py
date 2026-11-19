@@ -1,4 +1,4 @@
-"""Weekly Malaise samples vs the VISSS daytime rate (counts and biomass)."""
+"""Weekly Malaise samples vs the VISSS rate by day and at night (counts and biomass)."""
 
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
@@ -40,6 +40,8 @@ def main():
         insects, intervals, weekly, config.insects.analysis.sample, when="night"
     )
     weekly = pd.concat([weekly, visss.drop(columns=["start", "end"])], axis=1)
+    weekly["night_n_per_h"] = night["n_per_h"].values
+    weekly["night_biomass_mg_per_h"] = night["biomass_mg_per_h"].values
     weekly["mid"] = weekly["start"] + (weekly["end"] - weekly["start"]) / 2
     weekly["mid"] = weekly["mid"].dt.tz_localize(None)
     pd.set_option("display.width", 200)
@@ -59,66 +61,71 @@ def main():
     )
 
     series = [
-        ("malaise_mg_per_h", "Malaise biomass", common.VERMILLION),
-        ("n_per_h", "VISSS count", common.BLUE),
-        ("biomass_mg_per_h", "VISSS biomass (FWL)", common.GREEN),
+        ("malaise_mg_per_h", "Malaise biomass", common.VERMILLION, "-"),
+        ("n_per_h", "VISSS count, day", common.BLUE, "-"),
+        ("biomass_mg_per_h", "VISSS biomass (FWL), day", common.GREEN, "-"),
+        ("night_n_per_h", "VISSS count, night", common.BLUE, "--"),
+        ("night_biomass_mg_per_h", "VISSS biomass (FWL), night", common.GREEN, "--"),
     ]
     fig = plt.figure(figsize=(common.WIDTH, 6.6), constrained_layout=True)
     gs = fig.add_gridspec(2, 2, height_ratios=[1, 1])
     ax = fig.add_subplot(gs[0, :])
-    for col, label, color in series:
+    for col, label, color, ls in series:
         y = weekly[col] / weekly[col].max()
-        ax.plot(weekly["mid"], y, "o-", ms=4, color=color, label=label)
+        mfc = color if ls == "-" else "white"
+        ax.plot(weekly["mid"], y, "o", ls=ls, ms=4, color=color, mfc=mfc, label=label)
     ax.set_ylabel("Weekly rate / season maximum")
     ax.set_ylim(0, 1.05)
     common.seasonMonths(ax)
-    ax.legend(loc="upper right")
+    ax.legend(loc="upper right", ncol=2, fontsize=7)
     common.panelLabel(ax, "a")
 
     macros = {"malNWeekly": common.fmt(len(weekly))}
     pairs = [
         (
             "n_per_h",
-            "VISSS daytime count (insects h$^{-1}$)",
+            "VISSS count (insects h$^{-1}$)",
             common.BLUE,
             "Count",
         ),
         (
             "biomass_mg_per_h",
-            "VISSS daytime biomass (mg h$^{-1}$)",
+            "VISSS biomass (mg h$^{-1}$)",
             common.GREEN,
             "Biomass",
         ),
     ]
     for k, (col, label, color, short) in enumerate(pairs):
         ax = fig.add_subplot(gs[1, k])
-        x, y = weekly["malaise_mg_per_h"], weekly[col]
-        ax.plot(x, y, "o", color=color, ms=5)
+        x = weekly["malaise_mg_per_h"]
+        texts = []
+        for when, prefix, mfc in (("day", "", color), ("night", "Night", "white")):
+            y = weekly[col] if when == "day" else weekly[f"night_{col}"]
+            ax.plot(x, y, "o", color=color, mfc=mfc, ms=5, label=when.capitalize())
+            rho, p, n = analysis.spearman(x, y)
+            ptxt = "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
+            texts.append(f"{when}: $\\rho$ = {rho:.2f}, {ptxt}")
+            macros[f"mal{prefix}{short}Rho"] = common.fmt(rho, 2)
+            macros[f"mal{prefix}{short}P"] = common.fmtP(p)
+            macros[f"mal{prefix}{short}N"] = common.fmt(n)
         ax.set_xscale("log")
         ax.set_yscale("log")
         common.plainLogTicks(ax)
-        rho, p, n = analysis.spearman(x, y)
         ax.text(
             0.04,
             0.96,
-            f"$\\rho$ = {rho:.2f}, "
-            + ("p < 0.001" if p < 0.001 else f"p = {p:.3f}")
-            + f"\nn = {n}",
+            "\n".join(texts) + f"\nn = {n}",
             transform=ax.transAxes,
             va="top",
+            fontsize=7,
         )
+        ax.legend(loc="lower right")
         ax.set_xlabel("Malaise biomass (mg h$^{-1}$)")
         ax.set_ylabel(label)
         common.panelLabel(ax, "bc"[k])
-        macros[f"mal{short}Rho"] = common.fmt(rho, 2)
-        macros[f"mal{short}P"] = common.fmtP(p)
-        macros[f"mal{short}N"] = common.fmt(n)
     common.saveFigure(fig, NAME)
 
-    # sensitivity: night counts, all-hours counts, and the excluded Snail biomass
-    nightRho = analysis.spearman(weekly["malaise_mg_per_h"], night["n_per_h"])
-    macros["malNightCountRho"] = common.fmt(nightRho[0], 2)
-    macros["malNightCountP"] = common.fmtP(nightRho[1])
+    # coverage and sensitivity
     macros["malCoverageMin"] = common.fmt(weekly["coverage_all"].min() * 100)
     macros["malCoverageMedian"] = common.fmt(weekly["coverage_all"].median() * 100)
     macros["malCoverageMax"] = common.fmt(weekly["coverage_all"].max() * 100)
