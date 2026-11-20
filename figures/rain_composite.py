@@ -93,11 +93,32 @@ def heavyRainCheck(insects, intervals, config):
     return macros
 
 
+BIN_WORDS = {
+    -60: "MinusSixty",
+    -30: "MinusThirty",
+    0: "Zero",
+    30: "Thirty",
+    60: "Sixty",
+    90: "Ninety",
+    120: "OneTwenty",
+    150: "OneFifty",
+}
+
+
+def binnedMean(binned, cls):
+    """Mean, SE and number of events per bin of one class."""
+    g = binned[binned["class"] == cls].groupby("bin_start")
+    return g["relative"].mean(), g["relative"].sem(), g["relative"].count(), g
+
+
 def composite(axes, events, classes, counts, intervals, cfg, lags, baseline, prefix):
     """
     Composite of one set of events (day or night) in a column of three panels.
 
-    ``classes`` are the values of ``events["class"]`` shown.
+    The relative rate is averaged over ``cfg.binMin`` bins per event
+    (`analysis.binComposite`) and shown with that of dry control onsets at the same
+    time of day (`analysis.controlOnsets`). ``classes`` are the values of
+    ``events["class"]`` shown.
 
     Returns the macros (names start with ``rain{prefix}``) and the rates relative to
     the baseline.
@@ -105,18 +126,21 @@ def composite(axes, events, classes, counts, intervals, cfg, lags, baseline, pre
     comp = analysis.rainComposite(counts, intervals, events, lags)
     rel = analysis.relativeToBaseline(comp, "n", baseline, cfg.minBaselineIntervals)
     used = events.loc[rel["event"].unique()]
-    # dry control onsets at the same time of day (other days)
-    window = (cfg.baselineLagsMin[0], cfg.afterLagsMin[1])
+    # dry control onsets at the same time of day (other days), dry over the whole
+    # period shown
+    window = (cfg.lagsMin[0], cfg.lagsMin[1])
     ctrlEvents = analysis.controlOnsets(
         events, intervals, cfg.controlMaxShiftDays, window
     )
-    ctrlLags = [lag for lag in lags if window[0] <= lag <= window[1]]
     ctrlRel = analysis.relativeToBaseline(
-        analysis.rainComposite(counts, intervals, ctrlEvents, ctrlLags),
+        analysis.rainComposite(counts, intervals, ctrlEvents, lags),
         "n",
         baseline,
         cfg.minBaselineIntervals,
     )
+    binned = analysis.binComposite(rel, cfg.binMin, cfg.minBinIntervals)
+    ctrlBinned = analysis.binComposite(ctrlRel, cfg.binMin, cfg.minBinIntervals)
+    half = cfg.binMin / 2
     macros = {
         f"rain{prefix}NEventsUsed": common.fmt(len(used)),
     }
@@ -124,6 +148,7 @@ def composite(axes, events, classes, counts, intervals, cfg, lags, baseline, pre
         sub = rel[rel["class"] == cls]
         nEv = events[events["class"] == cls]
         short = SHORT[cls]
+        col = COLORS[cls]
         macros[f"rain{prefix}NEvents{short}"] = common.fmt(len(nEv))
         macros[f"rain{prefix}NUsed{short}"] = common.fmt((used["class"] == cls).sum())
         macros[f"rain{prefix}MedianDuration{short}"] = common.fmt(
@@ -135,30 +160,52 @@ def composite(axes, events, classes, counts, intervals, cfg, lags, baseline, pre
         macros[f"rain{prefix}ObservedFraction{short}"] = common.fmt(
             nEv["observed_fraction"].mean() * 100
         )
-        g = sub.groupby("lag_min")
-        n = g["relative"].count()
-        mean = g["relative"].mean()
-        se = g["relative"].sem()
-        show = n[n >= cfg.minEvents].index
-        col = COLORS[cls]
-        label = f"{cls} (n = {len(nEv)})"
-        axes[0].plot(show, mean[show], "o-", ms=3, color=col, zorder=3)
-        axes[0].fill_between(
-            show,
-            (mean - se)[show],
-            (mean + se)[show],
-            color=col,
-            alpha=0.25,
-            lw=0,
-            zorder=2,
-        )
-        axes[1].plot(n.index, n.values, "o-", ms=3, color=col, label=label)
-        frac = g["raining"].apply(lambda v: v.dropna().astype(float).mean())
-        axes[2].plot(frac.index, frac.values * 100, "o-", ms=3, color=col, label=cls)
-        for lag, word in ((0, "Zero"), (60, "Sixty"), (120, "OneTwenty")):
-            if lag in mean.index:
-                macros[f"rain{prefix}Rel{short}Lag{word}"] = common.fmt(mean[lag], 2)
-                macros[f"rain{prefix}Rel{short}N{word}"] = common.fmt(n[lag])
+        for data, ctrlCurve in ((binned, False), (ctrlBinned, True)):
+            mean, se, n, g = binnedMean(data, cls)
+            show = n[n >= cfg.minEvents].index
+            x = show + half
+            axes[0].plot(
+                x,
+                mean[show],
+                "o--" if ctrlCurve else "o-",
+                ms=3,
+                color=col,
+                mfc="white" if ctrlCurve else col,
+                zorder=3,
+                label=f"{cls}, dry control" if ctrlCurve else cls,
+            )
+            axes[0].fill_between(
+                x,
+                (mean - se)[show],
+                (mean + se)[show],
+                color=col,
+                alpha=0.1 if ctrlCurve else 0.25,
+                lw=0,
+                zorder=2,
+            )
+            kind = "Control" if ctrlCurve else ""
+            for b, word in BIN_WORDS.items():
+                if b in show:
+                    macros[f"rain{prefix}Bin{kind}{short}{word}"] = common.fmt(
+                        mean[b], 2
+                    )
+            if ctrlCurve:
+                continue
+            raining = g["raining"].mean()
+            axes[1].plot(
+                n.index + half,
+                n.values,
+                "o-",
+                ms=3,
+                color=col,
+                label=f"{cls} (n = {len(nEv)})",
+            )
+            axes[2].plot(
+                raining.index + half, raining.values * 100, "o-", ms=3, color=col
+            )
+            for b, word in BIN_WORDS.items():
+                if b in show:
+                    macros[f"rain{prefix}Bin{short}N{word}"] = common.fmt(n[b])
         # per event: mean relative rate in the window after the onset (robust to the
         # single intervals of single events that dominate the mean at one lag),
         # compared with dry control onsets at the same time of day
@@ -180,11 +227,15 @@ def composite(axes, events, classes, counts, intervals, cfg, lags, baseline, pre
             f" {ctrl.median():.2f} ({100 * (ctrl < 1).mean():.0f} % below 1,"
             f" n = {len(ctrl)}), p = {p:.4f}"
         )
-        # events with more insects in the onset interval than in the baseline
-        zero = sub[sub["lag_min"] == 0]
-        macros[f"rain{prefix}NUp{short}LagZero"] = common.fmt(
-            (zero["relative"] > 1).sum()
-        )
+        # onset interval (10 min): mean and median over events, events above baseline
+        zero = sub.loc[sub["lag_min"] == 0, "relative"].dropna()
+        macros[f"rain{prefix}Onset{short}Mean"] = common.fmt(zero.mean(), 1)
+        macros[f"rain{prefix}Onset{short}Median"] = common.fmt(zero.median(), 1)
+        macros[f"rain{prefix}Onset{short}NUp"] = common.fmt((zero > 1).sum())
+        macros[f"rain{prefix}Onset{short}N"] = common.fmt(len(zero))
+        macros[f"rain{prefix}Onset{short}Max"] = common.fmt(zero.max(), 0)
+        print(f"   bins {binnedMean(binned, cls)[0].round(2).to_dict()}")
+        print(f"   control {binnedMean(ctrlBinned, cls)[0].round(2).to_dict()}")
     for ax in axes:
         ax.axvline(0, color="0.4", lw=0.8)
     axes[0].axhline(1, color="0.5", lw=0.6)
@@ -195,24 +246,6 @@ def composite(axes, events, classes, counts, intervals, cfg, lags, baseline, pre
         alpha=0.1,
         lw=0,
     )
-    ymax = 5
-    axes[0].set_ylim(0, ymax)
-    off = []
-    for cls in classes:
-        g = rel[rel["class"] == cls].groupby("lag_min")["relative"]
-        m, n, se = g.mean(), g.count(), g.sem()
-        for lag in m.index[(m > ymax) & (n >= cfg.minEvents)]:
-            off.append(f"{cls}, {lag} min: {m[lag]:.1f} $\\pm$ {se[lag]:.1f}")
-            axes[0].plot(lag, ymax, "^", color=COLORS[cls], clip_on=False)
-    if off:
-        axes[0].text(
-            0.2,
-            0.97,
-            "off scale (mean $\\pm$ SE): " + "; ".join(off),
-            transform=axes[0].transAxes,
-            va="top",
-            fontsize=6.5,
-        )
     axes[1].legend(loc="center", fontsize=7)
     axes[1].set_ylim(0, None)
     axes[2].set_ylim(0, 100)
@@ -277,8 +310,10 @@ def main():
             .agg(["count", "mean", "sem", "median"])
             .to_string()
         )
+    axes[0, 0].set_ylim(0, cfg.figureMaxRelative)
+    axes[0, 0].legend(loc="upper left", fontsize=6.5, ncol=2)
     axes[0, 0].set_ylabel("Insect rate / pre-onset baseline")
-    axes[1, 0].set_ylabel("Events with a usable\ninterval")
+    axes[1, 0].set_ylabel("Events with a usable\n30-min bin")
     axes[2, 0].set_ylabel("Intervals with gauge\nrain (%)")
     for ax, letter in zip(axes.ravel(), "abcdef"):
         common.panelLabel(ax, letter)
@@ -290,6 +325,9 @@ def main():
     macros["rainAfterEnd"] = common.fmt(cfg.afterLagsMin[1])
     macros["rainControlMaxShiftDays"] = common.fmt(cfg.controlMaxShiftDays)
     macros["rainControlNResample"] = common.fmt(cfg.controlNResample)
+    macros["rainBinMin"] = common.fmt(cfg.binMin)
+    macros["rainMinBinIntervals"] = common.fmt(cfg.minBinIntervals)
+    macros["rainLagEnd"] = common.fmt(cfg.lagsMin[1])
     macros.update(heavyRainCheck(insects, intervals, config))
     common.writeMacros(NAME, macros)
 

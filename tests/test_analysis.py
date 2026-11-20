@@ -198,6 +198,25 @@ def test_windowRatio():
     assert out.to_dict() == {0: 0.5, 1: 2.0}
 
 
+def test_binComposite():
+    rel = pd.DataFrame(
+        {
+            "event": [0] * 6 + [1] * 3,
+            "class": ["heavy"] * 9,
+            "lag_min": [-20, -10, 0, 10, 20, 30, 0, 10, 20],
+            "relative": [1.0, 1.0, 3.0, np.nan, 0.0, 2.0, 1.0, np.nan, np.nan],
+            "raining": [False, False, True, True, np.nan, False] + [True] * 3,
+        }
+    )
+    out = analysis.binComposite(rel, 30, 2).set_index(["event", "bin_start"])
+    # event 0: bin -30 (2 intervals), bin 0 (2 usable of 3), bin 30 (1: dropped);
+    # event 1: bin 0 has one usable interval only
+    assert list(out.index) == [(0, -30), (0, 0)]
+    assert out.loc[(0, 0), "relative"] == 1.5
+    assert out.loc[(0, 0), "raining"] == 1.0
+    assert out.loc[(0, -30), "class"] == "heavy"
+
+
 def test_controlOnsets_dry_same_time_of_day():
     iv = _intervals(start="2024-07-01", periods=144 * 5)
     iv.loc["2024-07-04 12:00", "precipitation_duration_s"] = 60.0

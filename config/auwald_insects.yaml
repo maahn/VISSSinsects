@@ -159,8 +159,14 @@ insects:
         combineModerateHeavy: true
         # window after the onset [min] for the mean relative rate per event (after the onset maximum)
         afterLagsMin: [20, 120]
+        # figure: relative rate averaged per event over bins of this length [min] (a 10-min interval mostly holds no
+        # or one insect), bins with fewer usable 10-min intervals are left out
+        binMin: 30
+        minBinIntervals: 2
+        # upper limit of the relative rate axis
+        figureMaxRelative: 3.4
         # dry control onsets: the same time of day shifted by up to this many days, without gauge rain from the
-        # baseline to the end of afterLagsMin; resamples for the p value of the median
+        # start of the baseline to the end of lagsMin; resamples for the p value of the median
         controlMaxShiftDays: 10
         controlNResample: 5000
         # check of the insects seen in heavy rain: intervals with at least this gauge rain [mm per 10 min]

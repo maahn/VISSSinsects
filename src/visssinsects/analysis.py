@@ -844,6 +844,43 @@ def windowRatio(relative, lagsMin):
     return win.groupby("event")["relative"].mean().dropna()
 
 
+def binComposite(relative, binMin, minIntervals):
+    """
+    Average a relative rain composite over time bins per event.
+
+    A 10-min interval mostly contains no or one insect; bins of several intervals
+    give a less noisy composite.
+
+    Parameters
+    ----------
+    relative : pandas.DataFrame
+        `relativeToBaseline`.
+    binMin : int
+        Bin length [min]; bins start at multiples of it (lag 0 starts a bin).
+    minIntervals : int
+        Bins of an event with fewer usable intervals are left out.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per event and bin: ``event``, ``class``, ``bin_start`` [min],
+        ``relative`` (mean over the usable intervals of the bin) and ``raining``
+        (share of the intervals of the bin with gauge rain).
+    """
+    rel = relative.assign(bin_start=(relative["lag_min"] // binMin) * binMin)
+    g = rel.groupby(["event", "bin_start"])
+    out = pd.DataFrame(
+        {
+            "class": g["class"].first(),
+            "relative": g["relative"].mean(),
+            "n": g["relative"].count(),
+            "raining": g["raining"].apply(lambda v: v.dropna().astype(float).mean()),
+        }
+    )
+    out = out[out["n"] >= minIntervals].drop(columns="n")
+    return out.reset_index()
+
+
 def controlOnsets(events, intervals, maxShiftDays, windowMin):
     """
     Dry control onsets at the same time of day as the rain events.
