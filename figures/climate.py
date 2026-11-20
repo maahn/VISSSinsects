@@ -48,7 +48,7 @@ def main():
         cover["usable"] * 100,
         width=1.0,
         color=common.SKY,
-        label="VISSS usable (both cameras observed)",
+        label="VISSS usable",
     )
     ax.bar(
         days,

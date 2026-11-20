@@ -217,7 +217,8 @@ def rainFlag(table, config):
     An interval is rainy if in a camera that observed it at least
     ``config.insects.rain.minDrops`` isolated round detections (`isolatedRound`) were
     found and these are at least ``config.insects.rain.minDropFraction`` of all its
-    detections.
+    detections, or if at least ``config.insects.rain.denseDrops`` drops were found
+    whatever their fraction (in dense rain few drops are isolated).
 
     Parameters
     ----------
@@ -242,10 +243,9 @@ def rainFlag(table, config):
         with np.errstate(divide="ignore", invalid="ignore"):
             fraction = np.where(nDet > 0, drops / nDet, 0.0)
         observed = status == "observed"
-        rain |= (
-            observed
-            & (drops >= settings.minDrops)
-            & (fraction >= settings.minDropFraction)
+        rain |= observed & (
+            ((drops >= settings.minDrops) & (fraction >= settings.minDropFraction))
+            | (drops >= settings.denseDrops)
         )
         known |= observed
     return np.where(known, rain.astype(float), np.nan)

@@ -37,16 +37,32 @@ def loadSeason(config, days=None):
         Insects (`level3.processDay`).
     pandas.DataFrame
         Intervals (index ``interval``, start of the 10-min interval) with the level 3
-        interval table, ``usable`` (both cameras observed), the crane weather of the
+        interval table, ``observed`` (both cameras observed), ``dense_rain`` (at least
+        ``config.insects.rain.denseDrops`` drops in a camera: raindrops are linked into
+        long tracks that match by chance), ``excluded`` (in
+        ``config.insects.analysis.excludePeriods``), ``usable`` (observed, not dense
+        rain and not excluded),
+        the crane weather of the
         interval, ``solar_time`` (local mean solar time of the interval centre),
         ``solar_hour`` (decimal hour), ``solar_date`` and ``daylight`` (between
         sunrise and sunset).
     """
     insects, intervals = level3.readSeason(config, days)
     intervals = intervals.sort_index()
-    intervals["usable"] = intervals["leader_observed"].astype(bool) & intervals[
+    intervals["observed"] = intervals["leader_observed"].astype(bool) & intervals[
         "follower_observed"
     ].astype(bool)
+    drops = intervals[["leader_n_drops", "follower_n_drops"]].max(axis=1)
+    intervals["dense_rain"] = drops >= config.insects.rain.denseDrops
+    excluded = np.zeros(len(intervals), dtype=bool)
+    for start, end in config.insects.analysis.get("excludePeriods", None) or []:
+        excluded |= (intervals.index >= pd.Timestamp(start)) & (
+            intervals.index < pd.Timestamp(end)
+        )
+    intervals["excluded"] = excluded
+    intervals["usable"] = (
+        intervals["observed"] & ~intervals["dense_rain"] & ~intervals["excluded"]
+    )
     weather = ancillary.readWeather(config)
     weather.index = weather.index.tz_localize(None)
     weather = weather[~weather.index.duplicated()]

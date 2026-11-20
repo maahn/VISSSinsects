@@ -128,6 +128,20 @@ def main():
     )
     m["procMaxMovingObjects"] = c.fmt(config.level1detect.maxMovingObjects)
     m["procHeavyRainIntervals"] = c.fmt((flagged & usable).sum())
+    # dense rain: observed, but not usable (raindrops linked into tracks match by chance)
+    dense = intervals["observed"].astype(bool) & intervals["dense_rain"].astype(bool)
+    m["procDenseDrops"] = c.fmt(config.insects.rain.denseDrops)
+    m["procDenseIntervals"] = c.fmt(dense.sum())
+    m["procDenseHeavyIntervals"] = c.fmt((dense & flagged).sum())
+    m["procHeavyObservedIntervals"] = c.fmt(
+        (flagged & intervals["observed"].astype(bool)).sum()
+    )
+    insDense = pd.DatetimeIndex(insects["interval_start"]).isin(intervals.index[dense])
+    inVol = analysis.selectInsects(insects, config.insects.analysis.sample)
+    m["procDenseNFalse"] = c.fmt((inVol & insDense).sum())
+    m["procDenseFalseDmaxMedian"] = c.fmt(
+        insects.loc[inVol & insDense, "Dmax_median"].median(), 1
+    )
     daylight = intervals["daylight"].astype(bool)
     for key, mask in (
         ("", usable),

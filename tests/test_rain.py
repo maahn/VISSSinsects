@@ -70,7 +70,9 @@ def test_rainFlag():
     import addict
     import numpy as np
 
-    config = addict.Dict(insects={"rain": {"minDrops": 20, "minDropFraction": 0.1}})
+    config = addict.Dict(
+        insects={"rain": {"minDrops": 20, "minDropFraction": 0.1, "denseDrops": 500}}
+    )
     table = pd.DataFrame(
         {
             # dry; many drops; drops but low share (insects); drops in the follower
@@ -92,6 +94,9 @@ def test_rainFlag():
     flag = rain.rainFlag(table, config)
     assert flag[:4].tolist() == [0.0, 1.0, 0.0, 1.0]
     assert np.isnan(flag[4])
+    # dense rain: many drops but a small share of the detections
+    table.loc[2, ["leader_n_drops", "leader_n_detections"]] = [600, 10000]
+    assert rain.rainFlag(table, config)[2] == 1.0
 
 
 def test_skippedFrames(tmp_path):

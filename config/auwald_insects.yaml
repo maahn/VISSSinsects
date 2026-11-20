@@ -90,6 +90,12 @@ insects:
     # gauge threshold). Drops alone (>= 20) flag dry intervals with many insects, hence the fraction.
     minDrops: 20
     minDropFraction: 0.1
+    # dense rain: from this many drops in a camera the interval is rain whatever the fraction (in dense rain few
+    # drops are isolated: 20240618 15:30, 600 s gauge rain, 149,000 drops = 8.5 % of 1.7 million detections).
+    # Matching breaks down from about here: raindrops are linked into tracks of hundreds of frames that match by
+    # chance in a few frames (in-volume objects of median Dmax 1.4 mm, 3-5 % of their frames matched; season
+    # check Nov 2026). Below it, rates and sizes look like dry intervals.
+    denseDrops: 30000
   # Season analysis (visssinsects.analysis)
   analysis:
     # insect sample of all statistics (analysis.selectInsects): matched = seen by both cameras in at least
@@ -99,6 +105,11 @@ insects:
     # ones (FWL within 20 %: 50 vs 53 %), only FWL of strongly blurred images is ~25 % too large. The blur index
     # mostly falls with insect size (FWL/Dmax 0.6 in all blur classes), so a blur limit would select small insects.
     sample: matched
+    # periods [start, end) treated as not usable. Installation on 11 June 2024: the first hour of recording shows
+    # rod-like objects across the images (12:20-12:40, 173 objects in the common volume, most of the season's
+    # daytime maximum) and falling plant material (13:00), while people worked at the instrument.
+    excludePeriods:
+      - ['2024-06-11 12:20', '2024-06-11 13:20']
     # minimum number of matched frames of an insect in the common volume. Daytime insects with fewer than 30 % of
     # their frames matched (chance matches): 5.1 % at >= 1 pair, 3.5 % at 3, 1.4 % at 7 (at night 15, 10, 6 %);
     # season run with the old frame limit: 6,930 / 4,929 / 3,813 daytime insects. Higher limits lose fast insects.
@@ -125,12 +136,12 @@ insects:
       # (small insects are not seen longer at night, larger ones are: lingering at the light)
       dielLargeDmaxMm: 2.5
       # size-resolved diel cycle (sharp sample): class edges, chosen so that every class holds >= minClassInsects.
-      # (after the Dmax fix: >= 1 mg 2469, >= 5 mm 997 insects; finer upper classes had < 200)
+      # (matched sample without dense rain, Nov 2026: >= 1 mg 2773, >= 4 mm 736 insects; >= 5 mm had only 403)
       dielSize:
         binHours: 2
         minClassInsects: 500
         biomassBinsMg: [0, 0.2, 0.5, 1, 100]
-        bodyLengthBinsMm: [0, 2, 3, 5, 40]
+        bodyLengthBinsMm: [0, 2, 3, 4, 40]
       meteorology:
         nBins: 8
         minBinCount: 10
