@@ -195,6 +195,11 @@ insects:
     maxComplexity: 1.15  # perimeter / perimeter of the area-equivalent circle
   # quality-check images (python -m visssinsects quicklook / grouping)
   quicklooks:
+    # visssinsects.quicklooks: daily mosaic of insects (level3insectsParticles)
+    particles:
+      # show only the insects used in the analyses (analysis.analysisSample: insects.analysis.sample in the usable
+      # intervals); false shows all level 3 insects coloured by class
+      sampleOnly: true
     # visssinsects.quicklooks_grouping: tracks of a sample of insects to check the grouping of detections
     grouping:
       nInsects: 30          # insects per day, split evenly over the level 3 classes

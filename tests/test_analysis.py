@@ -257,6 +257,42 @@ def test_matched_sample_needs_both_cameras_and_pairs(config):
     assert analysis.selectInsects(ins, "matched").sum() == 2
 
 
+def test_usable_flags_and_analysis_sample():
+    config = addict.Dict(
+        {
+            "insects": {
+                "rain": {"denseDrops": 100},
+                "analysis": {
+                    "sample": "matched",
+                    "minMatchedPairs": 3,
+                    "excludePeriods": [["2024-07-01 00:20", "2024-07-01 00:40"]],
+                },
+            }
+        }
+    )
+    iv = _intervals(periods=6).drop(columns="usable")
+    iv["leader_n_drops"] = [0, 150, 0, 0, 0, 0]
+    iv["follower_n_drops"] = 0
+    iv.loc[iv.index[5], "follower_observed"] = False
+    iv = analysis.addUsableFlags(iv, config)
+    # dense rain (1), excluded (2, 3), one camera only (5)
+    assert iv["usable"].tolist() == [True, False, False, False, True, False]
+    assert iv["dense_rain"].tolist() == [False, True] + [False] * 4
+    ins = _insects(
+        iv.index[[0, 0, 1, 2, 4, 5]],
+        camera="both",
+        n_matched_pairs=[3, 2, 3, 3, 3, 3],
+    )
+    assert analysis.analysisSample(ins, iv, config).tolist() == [
+        True,
+        False,
+        False,
+        False,
+        True,
+        False,
+    ]
+
+
 def test_concentration(config):
     # one insect of size 0 seen for 1 s (fps matched frames) in one usable interval
     iv = _intervals(periods=1)

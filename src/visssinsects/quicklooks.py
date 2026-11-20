@@ -7,7 +7,9 @@ random selection of the insects that start in it. An insect is shown by its shar
 detection of the leader and, if matched, of the follower camera side by side. A colour
 bar under each insect gives its class (`insectClass`; green = analysis sample), the
 label its number of frames and, if seen by both cameras, "M" and the number of
-matched frames.
+matched frames. With ``config.insects.quicklooks.particles.sampleOnly`` only the
+insects used in the analyses are shown (`analysis.analysisSample`: the analysis sample
+in the usable intervals).
 """
 
 import os
@@ -318,11 +320,23 @@ def createInsectQuicklook(
     draw = ImageDraw.Draw(out)
 
     nInsects, nPlotted = 0, 0
-    if not os.path.isfile(l3):
+    sampleOnly = config.insects.quicklooks.particles.get("sampleOnly", False)
+    if os.path.isfile(l3):
+        with xr.open_dataset(l3) as ds:
+            ds = ds.load()
+        insects = ds.drop_dims("interval").to_dataframe().reset_index()
+        if sampleOnly and len(insects):
+            from .analysis import addUsableFlags, analysisSample
+
+            intervals = ds[
+                [v for v in ds.data_vars if ds[v].dims == ("interval",)]
+            ].to_dataframe()
+            insects = insects[
+                analysisSample(insects, addUsableFlags(intervals, config), config)
+            ]
+    if not os.path.isfile(l3) or len(insects) == 0:
         draw.text((totalWidth // 3, maxHeight // 3), "no data", (0, 0, 0), font=font)
     else:
-        with xr.open_dataset(l3) as ds:
-            insects = ds.drop_dims("interval").to_dataframe().reset_index()
         nInsects = len(insects)
         insects["class"] = insectClass(insects, config)
         best = {
@@ -377,7 +391,7 @@ def createInsectQuicklook(
     # title with scale bar and colour legend
     tenmm = 1e6 / (1 / config.calibration.slope) / 100
     title = (
-        "%s-%s-%s %s, %i of %i insects plotted (sharpest leader | follower crop), 10 mm ="
+        "%s-%s-%s %s, %i of %i %s plotted (sharpest leader | follower crop), 10 mm ="
         % (
             day[:4],
             day[4:6],
@@ -385,13 +399,17 @@ def createInsectQuicklook(
             config["name"],
             nPlotted,
             nInsects,
+            "insects of the analysis sample" if sampleOnly else "insects",
         )
     )
     draw.text((0, 0), title, (0, 0, 0), font=font)
     x = draw.textlength(title, font=font) + 15
     draw.line((x, 30, x + round(tenmm), 30), fill=0, width=5)
     x, y = 0, 45
-    for name, text in classLegend(config).items():
+    legend = classLegend(config)
+    if sampleOnly:
+        legend = {"matched": legend["matched"] + ", usable intervals"}
+    for name, text in legend.items():
         draw.rectangle((x, y + 12, x + 40, y + 32), fill=CLASS_COLORS[name])
         draw.text((x + 50, y), text, (0, 0, 0), font=font)
         x += 50 + draw.textlength(text, font=font) + 40

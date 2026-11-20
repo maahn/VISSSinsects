@@ -48,21 +48,7 @@ def loadSeason(config, days=None):
         sunrise and sunset).
     """
     insects, intervals = level3.readSeason(config, days)
-    intervals = intervals.sort_index()
-    intervals["observed"] = intervals["leader_observed"].astype(bool) & intervals[
-        "follower_observed"
-    ].astype(bool)
-    drops = intervals[["leader_n_drops", "follower_n_drops"]].max(axis=1)
-    intervals["dense_rain"] = drops >= config.insects.rain.denseDrops
-    excluded = np.zeros(len(intervals), dtype=bool)
-    for start, end in config.insects.analysis.get("excludePeriods", None) or []:
-        excluded |= (intervals.index >= pd.Timestamp(start)) & (
-            intervals.index < pd.Timestamp(end)
-        )
-    intervals["excluded"] = excluded
-    intervals["usable"] = (
-        intervals["observed"] & ~intervals["dense_rain"] & ~intervals["excluded"]
-    )
+    intervals = addUsableFlags(intervals.sort_index(), config)
     weather = ancillary.readWeather(config)
     weather.index = weather.index.tz_localize(None)
     weather = weather[~weather.index.duplicated()]
@@ -81,6 +67,73 @@ def loadSeason(config, days=None):
     intervals["daylight"] = (centre.values >= rise) & (centre.values < sets)
     insects = addSampleFlags(insects, config)
     return insects, intervals
+
+
+def addUsableFlags(intervals, config):
+    """
+    Add the usability of the intervals.
+
+    Parameters
+    ----------
+    intervals : pandas.DataFrame
+        Level 3 interval table (index ``interval``) with ``{role}_observed`` and
+        ``{role}_n_drops``.
+    config : addict.Dict
+        Settings.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Copy with ``observed`` (both cameras observed), ``dense_rain`` (at least
+        ``config.insects.rain.denseDrops`` drops in a camera: raindrops are linked
+        into long tracks that match by chance), ``excluded`` (in
+        ``config.insects.analysis.excludePeriods``) and ``usable`` (observed, not
+        dense rain and not excluded).
+    """
+    intervals = intervals.copy()
+    intervals["observed"] = intervals["leader_observed"].astype(bool) & intervals[
+        "follower_observed"
+    ].astype(bool)
+    drops = intervals[["leader_n_drops", "follower_n_drops"]].max(axis=1)
+    intervals["dense_rain"] = drops >= config.insects.rain.denseDrops
+    excluded = np.zeros(len(intervals), dtype=bool)
+    for start, end in config.insects.analysis.get("excludePeriods", None) or []:
+        excluded |= (intervals.index >= pd.Timestamp(start)) & (
+            intervals.index < pd.Timestamp(end)
+        )
+    intervals["excluded"] = excluded
+    intervals["usable"] = (
+        intervals["observed"] & ~intervals["dense_rain"] & ~intervals["excluded"]
+    )
+    return intervals
+
+
+def analysisSample(insects, intervals, config):
+    """
+    Insects used in the analyses: the configured sample in the usable intervals.
+
+    Parameters
+    ----------
+    insects : pandas.DataFrame
+        Level 3 insects with ``interval_start``.
+    intervals : pandas.DataFrame
+        Intervals with ``usable`` (`addUsableFlags`).
+    config : addict.Dict
+        Settings.
+
+    Returns
+    -------
+    numpy.ndarray
+        Boolean per insect.
+    """
+    if len(insects) == 0:
+        return np.zeros(0, dtype=bool)
+    usable = intervals.index[intervals["usable"].astype(bool)]
+    inUsable = pd.DatetimeIndex(insects["interval_start"]).isin(usable)
+    sample = selectInsects(
+        addSampleFlags(insects, config), config.insects.analysis.sample
+    )
+    return np.asarray(sample) & inUsable
 
 
 def addSampleFlags(insects, config):
