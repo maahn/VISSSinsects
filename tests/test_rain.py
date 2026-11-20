@@ -14,7 +14,7 @@ def test_intervalTable_observed(monkeypatch):
     intervals = rain._dayIntervals("20240724")[:3]
     fake = pd.DataFrame(
         {
-            "leader_status": ["observed", "heavy_rain", "no_video"],
+            "leader_status": ["observed", "missing", "no_video"],
             "follower_status": ["missing", "observed", "failed"],
         },
         index=pd.Index(intervals, name="interval"),
@@ -73,36 +73,25 @@ def test_rainFlag():
     config = addict.Dict(insects={"rain": {"minDrops": 20, "minDropFraction": 0.1}})
     table = pd.DataFrame(
         {
-            # dry; many drops; drops but low share (insects); heavy rain (skipped);
-            # nothing; heavy rain (processed, drops not isolated)
-            "leader_status": [
-                "observed",
-                "observed",
-                "observed",
-                "heavy_rain",
-                "missing",
-                "observed",
-            ],
-            "leader_n_drops": [2, 30, 30, 0, 0, 3],
-            "leader_n_detections": [100, 40, 1000, 0, 0, 5000],
-            "leader_l0_heavy": [False, False, False, True, False, True],
+            # dry; many drops; drops but low share (insects); drops in the follower
+            # only; nothing
+            "leader_status": ["observed", "observed", "observed", "missing", "missing"],
+            "leader_n_drops": [2, 30, 30, 0, 0],
+            "leader_n_detections": [100, 40, 1000, 0, 0],
             "follower_status": [
                 "observed",
                 "no_video",
                 "observed",
                 "observed",
                 "no_video",
-                "observed",
             ],
-            "follower_n_drops": [0, 0, 5, 0, 0, 0],
-            "follower_n_detections": [50, 0, 900, 10, 0, 10],
-            "follower_l0_heavy": [False] * 6,
+            "follower_n_drops": [0, 0, 5, 25, 0],
+            "follower_n_detections": [50, 0, 900, 30, 0],
         }
     )
     flag = rain.rainFlag(table, config)
     assert flag[:4].tolist() == [0.0, 1.0, 0.0, 1.0]
     assert np.isnan(flag[4])
-    assert flag[5] == 1.0
 
 
 def test_skippedFrames(tmp_path):

@@ -66,20 +66,6 @@ insects:
       minTipWidthPx: 3           # width of the wing mask along the outer half of the line
       minTipRatio: 0.5           # tip distance to the body / line length
   # Level 0 screening reads the standard snow-processing level1detect files
-  level0:
-    standardLevel1detect: /projekt1/ag_maahn/data_obs_nobackup/auwald/visss_1.2/level1detect
-    # flag a camera file as heavy rain if both thresholds are exceeded. Against the crane rain gauge
-    # (Jun-Oct 2024, all videos incl. the 3,442 recovered ones): flags 6.9 % of files holding 92 % of all
-    # particles, 98 % of files with rain >= 0.2 mm/10 min, but also 73 % of those with < 0.1 mm, and
-    # 1.8 % of dry files (0.5 % more than 1 h away from gauge rain; canopy drip). Statistics:
-    # analysis.screeningStatistics. The flagged files were skipped until Nov 2026; now they are
-    # processed (skipHeavyRain). Sharp insects in them are insects (scripts/rain_sharp_check.py:
-    # rate 1.1/h by day vs 3.7/h in dry intervals, same size, blur and matched share).
-    rainMinParticles: 5000
-    rainMinFractionRound: 0.45
-    # false: process the heavy-rain files too (the flag is kept as {role}_l0_heavy in the rain
-    # product and enters the rain flag), so that the insect response to rain can be studied
-    skipHeavyRain: false
   ancillary:
     malaise: data/ancillary/data_biomass_17102024.csv
     weather: data/ancillary/180927-upls-31_KranWetter_1731592367_TD.xlsx
@@ -94,14 +80,14 @@ insects:
   rain:
     isolationFrames: 2
     isolationDistancePx: 60
-    # rain flag: heavy rain (level 0 skip) in a camera, or in a camera at least minDrops drops that are at least
-    # minDropFraction of its detections. Against the crane gauge (duration > 0; gauge time stamp = end of the
-    # interval, which correlates best), 118 days, intervals observed by a camera: detects 77 % of the 187 intervals
-    # with gauge rain (86 % with >= 60 s rain; most gauge rain here is trace, the heavy rain is skipped in level 0),
-    # and flags 0.57 % (75 of 13,086) of the intervals more than 1 h from gauge rain. 270 more flagged intervals are
-    # within 1 h of gauge rain: VISSS sees the start of the events 20-40 min before the gauge (canopy, gauge
-    # threshold). Drops alone (>= 20) flag 1.1 %, >= 10 drops 4.2 %: the drop count of dry intervals grows with the
-    # number of insects (90 % quantile 5 per interval), hence the fraction.
+    # rain flag: in a camera at least minDrops drops that are at least minDropFraction of its detections. Against
+    # the crane gauge (gauge time stamp = end of the interval, which correlates best), whole season, all videos
+    # processed (scripts/rain_flag_check.py, Nov 2026): flags 95.6 % of the intervals with gauge rain, 98.3 % of
+    # those with >= 60 s rain and 98.8 % of those with >= 0.2 mm, and 0.80 % of the intervals more than 1 h from
+    # gauge rain. The former level 0 screening of the standard snowfall detection (thousands of particles, mostly
+    # round) added nothing (98.8 -> 99.2 % of heavy rain, false alarms 0.80 -> 1.06 %) and was removed. Flagged
+    # intervals within 1 h of gauge rain: VISSS sees the start of events 20-40 min before the gauge (canopy,
+    # gauge threshold). Drops alone (>= 20) flag dry intervals with many insects, hence the fraction.
     minDrops: 20
     minDropFraction: 0.1
   # Season analysis (visssinsects.analysis)
@@ -157,6 +143,8 @@ insects:
         minBaselineIntervals: 3
         # lags with fewer events are not plotted
         minEvents: 3
+        # check of the insects seen in heavy rain: intervals with at least this gauge rain [mm per 10 min]
+        heavyCheckMinMm: 0.2
       malaise:
         # hourly samples (11-14 June) are at most this long [h]; weekly samples at least minWeeklyH
         maxHourlyH: 2

@@ -2,22 +2,17 @@
 Rain and data availability per 10-min interval.
 
 Raindrops are recognised by their shape (`visssinsects.tracking.isRound`) and are removed
-before tracking, and heavy rain files are not processed at all (`visssinsects.level0`).
-This module keeps that information as a product: for every interval of a day and every
-camera it gives
+before tracking. This module keeps that information as a product: for every interval of
+a day and every camera it gives
 
-- ``status``: ``observed`` (insect detection ran), ``heavy_rain`` (skipped by the
-  level 0 screening, only with ``config.insects.level0.skipHeavyRain``), ``no_video`` (frame metadata but no video, a data gap), ``failed``
-  (detection failed) or ``missing`` (no data at all),
+- ``status``: ``observed`` (insect detection ran), ``no_video`` (frame metadata but no
+  video, a data gap), ``failed`` (detection failed) or ``missing`` (no data at all),
 - ``n_detections``, ``n_round`` and ``n_drops`` (isolated round detections, see
   `isolatedRound`) of the insect detection (observed intervals),
-- ``l0_n_particles`` and ``l0_fraction_round`` of the standard VISSSlib detection used by
-  the level 0 screening (also for heavy-rain intervals), and ``l0_heavy``, the heavy-rain
-  flag of the screening (`level0.isHeavyRain`), also when the file was processed,
 - ``skipped_frames``: fraction of the frames the detection skipped because they held more
-  than ``level1detect.maxMovingObjects`` objects (`skippedFrames`).
+  than ``level1detect.maxMovingObjects`` objects (`skippedFrames`),
 
-Heavy-rain intervals are observed rain, not a data gap.
+and the rain flag of the interval (`rainFlag`).
 """
 
 import glob
@@ -28,10 +23,10 @@ import pandas as pd
 import VISSSlib
 import xarray as xr
 
-from . import level0, paths
+from . import paths
 from .tracking import isRound
 
-STATUSES = ["observed", "heavy_rain", "no_video", "failed", "missing"]
+STATUSES = ["observed", "no_video", "failed", "missing"]
 ROLES = ("leader", "follower")
 
 
@@ -52,46 +47,6 @@ def _rawIntervals(config, camera, day, level):
     times = pd.to_datetime(pd.Series(stamps), format="%Y%m%d-%H%M%S")
     intervals = paths.intervalOf(times)
     return set(intervals[intervals.strftime("%Y%m%d") == day])
-
-
-def level0Statistics(config, day):
-    """
-    Level 0 statistics of the standard detection per interval and camera role.
-
-    Returns
-    -------
-    pandas.DataFrame
-        Index (``interval``, ``role``); columns ``l0_n_particles``,
-        ``l0_fraction_round`` and ``heavy_rain`` (bool).
-    """
-    previous = (pd.Timestamp(day) - pd.Timedelta(days=1)).strftime("%Y%m%d")
-    files = level0.listFiles(config, period=(previous, day))
-    if len(files) > 0:
-        files["interval"] = paths.intervalOf(files["time"])
-        files = files[pd.DatetimeIndex(files["interval"]).strftime("%Y%m%d") == day]
-    if len(files) == 0:
-        return pd.DataFrame(
-            columns=["l0_n_particles", "l0_fraction_round", "heavy_rain"],
-            index=pd.MultiIndex.from_arrays([[], []], names=["interval", "role"]),
-        )
-    stats = pd.DataFrame(
-        [level0.intervalStatistics(fname) for fname in files["fname"]],
-        index=files.index,
-    )
-    out = pd.DataFrame(
-        {
-            "interval": files["interval"].values,
-            "role": files["camera"].values,
-            "l0_n_particles": stats["n_particles"].values,
-            "l0_fraction_round": stats["fraction_round"].values,
-            "heavy_rain": level0.isHeavyRain(stats, config).values,
-        }
-    )
-    return out.groupby(["interval", "role"]).agg(
-        l0_n_particles=("l0_n_particles", "sum"),
-        l0_fraction_round=("l0_fraction_round", "mean"),
-        heavy_rain=("heavy_rain", "any"),
-    )
 
 
 def skippedFrames(fname, config):
@@ -204,13 +159,10 @@ def intervalRain(config, day):
     pandas.DataFrame
         Index ``interval`` (all 144 of the day); per camera role the columns
         ``{role}_status``, ``{role}_n_detections``, ``{role}_n_round``,
-        ``{role}_n_drops``, ``{role}_l0_n_particles``,
-        ``{role}_l0_fraction_round``, ``{role}_l0_heavy`` and ``{role}_skipped_frames``
-        (fraction of the frames skipped by the detection, `skippedFrames`), and ``rain``
-        (`rainFlag`).
+        ``{role}_n_drops`` and ``{role}_skipped_frames`` (fraction of the frames
+        skipped by the detection, `skippedFrames`), and ``rain`` (`rainFlag`).
     """
     intervals = _dayIntervals(day)
-    l0 = level0Statistics(config, day)
     out = pd.DataFrame(index=pd.Index(intervals, name="interval"))
     for role in ROLES:
         camera = config[role]
@@ -246,18 +198,7 @@ def intervalRain(config, day):
                 nDet[interval] += n
                 nRound[interval] += r
                 nDrops[interval] += drops
-        if len(l0):
-            sub = l0.xs(role, level="role").reindex(intervals)
-        else:
-            sub = pd.DataFrame(
-                index=intervals,
-                columns=["l0_n_particles", "l0_fraction_round", "heavy_rain"],
-            )
-        heavy = sub["heavy_rain"].fillna(False).astype(bool).values
-        # skipped by level 0: no insect detection file was written
-        status[heavy & (status.values != "observed")] = "heavy_rain"
         out[f"{role}_status"] = status.values
-        out[f"{role}_l0_heavy"] = heavy
         out[f"{role}_n_detections"] = nDet.values
         out[f"{role}_n_round"] = nRound.values
         out[f"{role}_n_drops"] = nDrops.values
@@ -265,8 +206,6 @@ def intervalRain(config, day):
             out[f"{role}_skipped_frames"] = np.where(
                 nFrames.values > 0, nSkipped.values / nFrames.values, np.nan
             )
-        out[f"{role}_l0_n_particles"] = sub["l0_n_particles"].astype(float).values
-        out[f"{role}_l0_fraction_round"] = sub["l0_fraction_round"].astype(float).values
     out["rain"] = rainFlag(out, config)
     return out
 
@@ -275,11 +214,10 @@ def rainFlag(table, config):
     """
     Rain flag of the intervals.
 
-    An interval is rainy if the level 0 screening flagged a camera file as heavy rain
-    (``{role}_l0_heavy``, whether the file was skipped or processed), or if in a camera
-    that observed it at least ``config.insects.rain.minDrops`` isolated round
-    detections (`isolatedRound`) were found and these are at least
-    ``config.insects.rain.minDropFraction`` of all its detections.
+    An interval is rainy if in a camera that observed it at least
+    ``config.insects.rain.minDrops`` isolated round detections (`isolatedRound`) were
+    found and these are at least ``config.insects.rain.minDropFraction`` of all its
+    detections.
 
     Parameters
     ----------
@@ -292,8 +230,7 @@ def rainFlag(table, config):
     Returns
     -------
     numpy.ndarray of float
-        1 (rain), 0 (no rain) or NaN (no camera observed the interval and none
-        skipped it as heavy rain).
+        1 (rain), 0 (no rain) or NaN (no camera observed the interval).
     """
     settings = config.insects.rain
     rain = np.zeros(len(table), dtype=bool)
@@ -305,16 +242,10 @@ def rainFlag(table, config):
         with np.errstate(divide="ignore", invalid="ignore"):
             fraction = np.where(nDet > 0, drops / nDet, 0.0)
         observed = status == "observed"
-        rain |= status == "heavy_rain"
-        # in heavy rain the drops are too dense to be isolated, so the screening decides
-        if f"{role}_l0_heavy" in table:
-            rain |= observed & table[f"{role}_l0_heavy"].fillna(False).values.astype(
-                bool
-            )
         rain |= (
             observed
             & (drops >= settings.minDrops)
             & (fraction >= settings.minDropFraction)
         )
-        known |= observed | (status == "heavy_rain")
+        known |= observed
     return np.where(known, rain.astype(float), np.nan)

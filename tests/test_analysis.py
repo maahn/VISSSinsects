@@ -229,22 +229,11 @@ def test_hoursFromGaugeRain():
     assert np.isinf(analysis.hoursFromGaugeRain(_intervals(periods=3))).all()
 
 
-def test_screening_and_rainFlag_statistics(config):
+def test_rainFlag_statistics():
     iv = _intervals(periods=144)
-    s = config.insects.level0
-    for role in ("leader", "follower"):
-        iv[f"{role}_l0_n_particles"] = 100.0
-        iv[f"{role}_l0_fraction_round"] = 0.1
     rainy = iv.index[60:66]
     iv.loc[rainy, "precipitation_duration_s"] = 600.0
     iv.loc[rainy, "precipitation_mm"] = 0.5
-    iv.loc[rainy, "leader_l0_n_particles"] = s.rainMinParticles + 1.0
-    iv.loc[rainy, "leader_l0_fraction_round"] = s.rainMinFractionRound + 0.1
-    out = analysis.screeningStatistics(iv, config)
-    assert out["n_files"] == 288
-    assert np.isclose(out["skipped_fraction"], 6 / 288)
-    assert np.isclose(out["skipped_rain_heavy"], 0.5)  # leader only
-    assert out["skipped_dry"] == 0
     iv["rain"] = 0.0
     iv.loc[rainy[:3], "rain"] = 1.0
     iv.loc[iv.index[0], "rain"] = 1.0  # far from rain: false alarm

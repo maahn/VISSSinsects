@@ -1,11 +1,11 @@
 """
-Are the sharp insects found in heavy rain insects?
+Are the insects of the sample found in heavy rain insects?
 
-Compares the sharp insects (analysis sample) of the usable intervals that the level 0
-screening flags as heavy rain with those of dry intervals (no rain flag, no gauge rain
-within one hour): rate per hour, number of frames, size, blur and the share matched by
-both cameras. Writes grouping quicklooks (`quicklooks_grouping`) of random sharp insects
-from heavy-rain intervals for a visual check.
+Compares the insects of the analysis sample in usable intervals with at least
+``rainComposite.heavyCheckMinMm`` gauge rain with those of dry intervals (no rain flag,
+no gauge rain within one hour): rate per hour, number of frames, size, blur and the
+share matched by both cameras. Writes grouping quicklooks (`quicklooks_grouping`) of
+random insects of the sample from heavy-rain intervals for a visual check.
 
     python scripts/rain_sharp_check.py config/auwald_insects.yaml OUTDIR [N_QUICKLOOK_DAYS]
 """
@@ -29,12 +29,10 @@ def main():
     insects, intervals = analysis.loadSeason(config)
     sample = config.insects.analysis.sample
     usable = intervals["usable"].astype(bool)
-    heavy = (
-        intervals["leader_l0_heavy"].fillna(False).astype(bool)
-        | intervals["follower_l0_heavy"].fillna(False).astype(bool)
-    ) & usable
+    minMm = config.insects.analysis.figures.rainComposite.heavyCheckMinMm
+    heavy = usable & (intervals["precipitation_mm"] >= minMm)
     far = analysis.hoursFromGaugeRain(intervals) > 1
-    dry = usable & (intervals["rain"] == 0) & far & ~heavy
+    dry = usable & (intervals["rain"] == 0) & far
     sel = insects[analysis.selectInsects(insects, sample)].copy()
     sel["interval"] = pd.DatetimeIndex(sel["interval_start"])
     groups = {"heavy rain": heavy, "dry": dry}

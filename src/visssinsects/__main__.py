@@ -17,7 +17,7 @@ from joblib import Parallel, delayed
 from loguru import logger
 from VISSSlib import tools
 
-from . import level0, matching, paths, tracking
+from . import matching, paths, tracking
 from .config import readSettings
 
 COMMANDS = [
@@ -35,41 +35,6 @@ COMMANDS = [
 
 def _cameras(config):
     return {"leader": config.leader, "follower": config.follower}
-
-
-def rainSkipTable(config, day):
-    """
-    Level 0 screening of one day: which 10-min intervals are heavy rain.
-
-    The statistics are computed on the fly from the standard (snow) level1detect files.
-
-    Parameters
-    ----------
-    config : addict.Dict
-        Settings.
-    day : str
-        Day as YYYYMMDD.
-
-    Returns
-    -------
-    set of tuple
-        ``(interval, camera role)`` of the files flagged by `level0.isHeavyRain`.
-        Intervals without standard level1detect file are not in the set (processed).
-        Empty if ``config.insects.level0.skipHeavyRain`` is false.
-    """
-    if not config.insects.level0.get("skipHeavyRain", True):
-        return set()
-    previous = (pd.Timestamp(day) - pd.Timedelta(days=1)).strftime("%Y%m%d")
-    files = level0.listFiles(config, period=(previous, day))
-    if len(files) == 0:
-        return set()
-    stats = pd.DataFrame(
-        [level0.intervalStatistics(fname) for fname in files["fname"]],
-        index=files.index,
-    )
-    interval = paths.intervalOf(files["time"])
-    rain = level0.isHeavyRain(stats, config).values
-    return set(zip(interval[rain], files["camera"].values[rain]))
 
 
 def _detectOne(configFile, outdir, fname, force=False):
@@ -104,12 +69,10 @@ def detectJobs(config, case):
 
     Returns
     -------
-    list of str, int
-        Videos to detect, and the number skipped as heavy rain (`rainSkipTable`).
+    list of str
+        Videos to detect.
     """
     jobList = []
-    skipped = 0
-    rain = rainSkipTable(config, case)
     previous = (pd.Timestamp(case) - pd.Timedelta(days=1)).strftime("%Y%m%d")
     for role, camera in _cameras(config).items():
         fnames = []
@@ -120,17 +83,14 @@ def detectJobs(config, case):
             interval = paths.intervalOf(pd.to_datetime(stamp, format="%Y%m%d-%H%M%S"))
             if interval.strftime("%Y%m%d") != case:
                 continue
-            if (interval, role) in rain:
-                skipped += 1
-                continue
             jobList.append(fname)
-    return jobList, skipped
+    return jobList
 
 
 def pendingDetect(config, case):
     """Videos of a day (`detectJobs`) without level1detect file or placeholder yet."""
     pending = []
-    for fname in detectJobs(config, case)[0]:
+    for fname in detectJobs(config, case):
         out = VISSSlib.files.Filenames(fname, config).fname.level1detect
         if not any(os.path.exists(out + ext) for ext in ("", ".nodata", ".broken.txt")):
             pending.append(fname)
@@ -173,13 +133,13 @@ def runDetect(config, configFile, outdir, case, jobs, force=False, redoAbove=Non
     With ``redoAbove``, only the videos whose existing detection skipped frames with
     more than ``redoAbove`` objects (`exceedsLimit`) are detected again (overwritten).
     """
-    jobList, skipped = detectJobs(config, case)
+    jobList = detectJobs(config, case)
     if redoAbove is not None:
         n = len(jobList)
         jobList = [f for f in jobList if exceedsLimit(config, f, redoAbove)]
         force = True
         print(f"{case}: {n - len(jobList)} videos kept (no frame above {redoAbove})")
-    print(f"{case}: detecting {len(jobList)} videos, {skipped} skipped (heavy rain)")
+    print(f"{case}: detecting {len(jobList)} videos")
     # one fresh process per video: rain videos run for up to an hour, and loky failed to
     # restart its workers in between (semaphore lost), which stopped the whole day
     ctx = multiprocessing.get_context("fork")

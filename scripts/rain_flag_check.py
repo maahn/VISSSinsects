@@ -1,5 +1,5 @@
 """
-Is the level 0 screening needed for the rain flag?
+Is the level 0 screening needed for the rain flag? (It was not; removed Nov 2026.)
 
 Compares variants of the VISSS rain flag with the rain gauge, from the interval table of
 `analysis.loadSeason`:

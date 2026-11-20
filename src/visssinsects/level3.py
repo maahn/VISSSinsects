@@ -446,8 +446,8 @@ def processDay(config, day, skipExisting=False):
     ``sharp``. See `insectFeatures`.
 
     The interval table (dimension ``interval``, all 144 of the day) holds per camera
-    role the status (observed, heavy_rain, no_video, failed, missing), the number of
-    detections and of round ones (raindrops), the level 0 statistics, the
+    role the status (observed, no_video, failed, missing), the number of
+    detections, of round ones and of raindrops, the rain flag, the
     ``{role}_observed`` flags and ``n_insects``. See `intervalTable`.
 
     Parameters

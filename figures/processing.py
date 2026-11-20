@@ -56,8 +56,6 @@ def main():
     m["procBackgroundThreshold"] = c.fmt(det.backSubKW.dist2Threshold)
     m["procMinContrast"] = c.fmt(det.minContrast)
     m["procErodeKernel"] = "{}$\\times${}".format(*ins.detection.erodeKernel)
-    m["procLzeroMinParticles"] = c.fmt(ins.level0.rainMinParticles)
-    m["procLzeroMinRound"] = c.fmt(ins.level0.rainMinFractionRound, 2)
     m["procRoundAspect"] = c.fmt(ins.roundFilter.minAspectRatio, 2)
     m["procRoundComplexity"] = c.fmt(ins.roundFilter.maxComplexity, 2)
     tr = ins.tracking
@@ -96,7 +94,6 @@ def main():
         status = intervals[f"{role}_status"].value_counts()
         for s, sk in (
             ("observed", "Observed"),
-            ("heavy_rain", "HeavyRain"),
             ("no_video", "NoVideo"),
             ("missing", "Missing"),
         ):
@@ -115,38 +112,22 @@ def main():
     m["procRoundPercent"] = c.fmt(100 * nRound / nDet, 1)
     m["procNDrops"] = c.fmt(nDrops)
 
-    # level 0 screening and rain flag against the rain gauge
-    from visssinsects import analysis
-
-    scr = analysis.screeningStatistics(intervals, config)
-    m["procLzeroSkippedPercent"] = c.fmt(100 * scr["skipped_fraction"], 1)
-    m["procLzeroParticlePercent"] = c.fmt(100 * scr["particle_fraction"])
-    m["procLzeroRainHeavyPercent"] = c.fmt(100 * scr["skipped_rain_heavy"])
-    m["procLzeroRainLightPercent"] = c.fmt(100 * scr["skipped_rain_light"])
-    m["procLzeroDryPercent"] = c.fmt(100 * scr["skipped_dry"], 1)
-    m["procLzeroDryFarPercent"] = c.fmt(100 * scr["skipped_dry_far"], 1)
+    # rain flag against the rain gauge
     flag = analysis.rainFlagStatistics(intervals)
     m["procRainFlagHitPercent"] = c.fmt(100 * flag["hit_rate"])
     m["procRainFlagHitLongPercent"] = c.fmt(100 * flag["hit_rate_long"])
     m["procRainFlagFarPercent"] = c.fmt(100 * flag["false_alarm_far"], 1)
-    hr = (intervals["leader_status"] == "heavy_rain") | (
-        intervals["follower_status"] == "heavy_rain"
-    )
-    m["procHeavyRainIntervals"] = c.fmt(hr.sum())
-    m["procHeavyRainPercent"] = c.fmt(100 * hr.mean())
-    other = ~usable & ~hr
-    m["procOtherGapIntervals"] = c.fmt(other.sum())
-    m["procOtherGapPercent"] = c.fmt(100 * other.mean(), 1)
-    # frames skipped by the detection (more than maxMovingObjects objects), in the
-    # intervals flagged as heavy rain by level 0 and in the others
-    flagged = intervals["leader_l0_heavy"].fillna(False).astype(bool) | intervals[
-        "follower_l0_heavy"
-    ].fillna(False).astype(bool)
+    m["procGapIntervals"] = c.fmt((~usable).sum())
+    m["procGapPercent"] = c.fmt(100 * (~usable).mean(), 1)
+    # frames skipped by the detection (more than maxMovingObjects objects), in heavy
+    # gauge rain and in the others
+    heavyMm = config.insects.analysis.figures.rainComposite.heavyCheckMinMm
+    flagged = intervals["precipitation_mm"] >= heavyMm
     skipped = intervals[["leader_skipped_frames", "follower_skipped_frames"]].max(
         axis=1
     )
     m["procMaxMovingObjects"] = c.fmt(config.level1detect.maxMovingObjects)
-    m["procLzeroFlaggedIntervals"] = c.fmt((flagged & usable).sum())
+    m["procHeavyRainIntervals"] = c.fmt((flagged & usable).sum())
     daylight = intervals["daylight"].astype(bool)
     for key, mask in (
         ("", usable),

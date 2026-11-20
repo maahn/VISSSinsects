@@ -14,23 +14,19 @@ COLORS = {"light": common.SKY, "moderate": common.ORANGE, "heavy": common.VERMIL
 
 def heavyRainCheck(insects, intervals, config):
     """
-    Insects of the sample in intervals flagged as heavy rain by Level 0 and in dry ones.
+    Insects of the sample in heavy gauge rain and in dry intervals.
 
-    Dry: no rain flag, not flagged by Level 0 and more than one hour from gauge rain.
-    Daytime rates and the share matched by both cameras; scripts/rain_sharp_check.py
-    gives more properties and quicklooks.
+    Heavy: at least ``rainComposite.heavyCheckMinMm`` gauge rain in the interval.
+    Dry: no rain flag and more than one hour from gauge rain. Rates by day and at
+    night, number and median size; scripts/rain_sharp_check.py gives more
+    properties and quicklooks.
     """
+    cfg = config.insects.analysis.figures.rainComposite
     usable = intervals["usable"].astype(bool)
     daylight = intervals["daylight"].astype(bool)
-    heavy = (
-        intervals["leader_l0_heavy"].fillna(False).astype(bool)
-        | intervals["follower_l0_heavy"].fillna(False).astype(bool)
-    ) & usable
+    heavy = usable & (intervals["precipitation_mm"] >= cfg.heavyCheckMinMm)
     dry = (
-        usable
-        & (intervals["rain"] == 0)
-        & (analysis.hoursFromGaugeRain(intervals) > 1)
-        & ~heavy
+        usable & (intervals["rain"] == 0) & (analysis.hoursFromGaugeRain(intervals) > 1)
     )
     sel = insects[analysis.selectInsects(insects, config.insects.analysis.sample)]
     start = pd.DatetimeIndex(sel["interval_start"])
@@ -42,10 +38,12 @@ def heavyRainCheck(insects, intervals, config):
                 len(ins) / (m.sum() / 6), 1
             )
         ins = sel[start.isin(intervals.index[mask])]
-        macros[f"rainCheck{name}MatchedPercent"] = common.fmt(
-            100 * ins["matched"].astype(bool).mean()
-        )
         macros[f"rainCheck{name}N"] = common.fmt(len(ins))
+        macros[f"rainCheck{name}Intervals"] = common.fmt(mask.sum())
+        macros[f"rainCheck{name}DmaxMedian"] = common.fmt(
+            ins["Dmax_median"].median(), 1
+        )
+    macros["rainCheckHeavyMinMm"] = common.fmt(cfg.heavyCheckMinMm, 1)
     return macros
 
 
