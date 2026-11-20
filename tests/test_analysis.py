@@ -185,6 +185,39 @@ def test_relativeToBaseline():
     assert np.allclose(out.loc[out.lag_min < 0, "relative"], 1.0)
 
 
+def test_windowRatio():
+    rel = pd.DataFrame(
+        {
+            "event": [0, 0, 0, 1, 1, 2],
+            "lag_min": [0, 20, 30, 20, 40, 20],
+            "relative": [5.0, 1.0, 0.0, 2.0, np.nan, np.nan],
+        }
+    )
+    out = analysis.windowRatio(rel, (20, 30))
+    # the onset (lag 0) is outside the window; event 2 has no usable interval
+    assert out.to_dict() == {0: 0.5, 1: 2.0}
+
+
+def test_controlOnsets_dry_same_time_of_day():
+    iv = _intervals(start="2024-07-01", periods=144 * 5)
+    iv.loc["2024-07-04 12:00", "precipitation_duration_s"] = 60.0
+    events = pd.DataFrame(
+        {"onset": [pd.Timestamp("2024-07-03 12:10")], "class": ["heavy"]}
+    )
+    out = analysis.controlOnsets(events, iv, 3, (-20, 30))
+    # 07-04 has rain in the window, 07-06 is outside the season
+    assert sorted(out["onset"].dt.day) == [1, 2, 5]
+    assert (out["onset"].dt.time == pd.Timestamp("12:10").time()).all()
+    assert (out["class"] == "heavy").all() and (out["event"] == 0).all()
+
+
+def test_medianBelowControl():
+    control = np.linspace(0.5, 1.5, 101)
+    assert analysis.medianBelowControl([0.0] * 10, control, 1000) == 0.0
+    assert analysis.medianBelowControl([5.0] * 10, control, 1000) == 1.0
+    assert 0.3 < analysis.medianBelowControl([1.0] * 10, control, 1000) < 0.7
+
+
 def test_dailyCoverage_and_gapStatistics():
     iv = _intervals(periods=144 * 2)
     iv["rain"] = 0.0

@@ -154,6 +154,15 @@ insects:
         minBaselineIntervals: 3
         # lags with fewer events are not plotted
         minEvents: 3
+        # average moderate and heavy events together (6 and 8 usable daytime events, 4 and 7 at night: too few
+        # for separate composites); the event statistics keep the AMS classes
+        combineModerateHeavy: true
+        # window after the onset [min] for the mean relative rate per event (after the onset maximum)
+        afterLagsMin: [20, 120]
+        # dry control onsets: the same time of day shifted by up to this many days, without gauge rain from the
+        # baseline to the end of afterLagsMin; resamples for the p value of the median
+        controlMaxShiftDays: 10
+        controlNResample: 5000
         # check of the insects seen in heavy rain: intervals with at least this gauge rain [mm per 10 min]
         heavyCheckMinMm: 0.2
       malaise:

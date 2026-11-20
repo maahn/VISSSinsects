@@ -823,6 +823,93 @@ def relativeToBaseline(composite, column, baselineLagsMin, minBaseline=3):
     return out
 
 
+def windowRatio(relative, lagsMin):
+    """
+    Mean relative rate of each event in a window of lags.
+
+    Parameters
+    ----------
+    relative : pandas.DataFrame
+        `relativeToBaseline`.
+    lagsMin : tuple of int
+        First and last lag of the window [min].
+
+    Returns
+    -------
+    pandas.Series
+        Index ``event``; events without a usable interval in the window are left out.
+    """
+    a, b = lagsMin
+    win = relative[(relative["lag_min"] >= a) & (relative["lag_min"] <= b)]
+    return win.groupby("event")["relative"].mean().dropna()
+
+
+def controlOnsets(events, intervals, maxShiftDays, windowMin):
+    """
+    Dry control onsets at the same time of day as the rain events.
+
+    The relative rate after an onset is biased: the baseline has to be positive, and
+    the rate follows the diel cycle. Onsets shifted by whole days, with the same
+    analysis, give the distribution without rain.
+
+    Parameters
+    ----------
+    events : pandas.DataFrame
+        `rainEvents` (``onset``, ``class``).
+    intervals : pandas.DataFrame
+        `loadSeason` (``precipitation_duration_s``).
+    maxShiftDays : int
+        Shifts of -maxShiftDays to maxShiftDays days (without 0).
+    windowMin : tuple of int
+        Lags [min] relative to the onset that must have no gauge rain and lie in the
+        season.
+
+    Returns
+    -------
+    pandas.DataFrame
+        ``onset``, ``class`` (of the event) and ``event`` (its index).
+    """
+    rainy = intervals["precipitation_duration_s"].fillna(0) > 0
+    rows = []
+    for i, ev in events.iterrows():
+        for shift in range(-maxShiftDays, maxShiftDays + 1):
+            if shift == 0:
+                continue
+            t = ev["onset"] + pd.Timedelta(days=shift)
+            win = pd.date_range(
+                t + pd.Timedelta(minutes=windowMin[0]),
+                t + pd.Timedelta(minutes=windowMin[1]),
+                freq=INTERVAL,
+            )
+            if win.isin(intervals.index).all() and not rainy.reindex(win).any():
+                rows.append({"onset": t, "class": ev["class"], "event": i})
+    return pd.DataFrame(rows, columns=["onset", "class", "event"])
+
+
+def medianBelowControl(values, control, nResample, seed=0):
+    """
+    Share of control resamples whose median is at most the median of ``values``.
+
+    Parameters
+    ----------
+    values, control : array-like
+        Per-event values of the events and of the controls.
+    nResample : int
+        Number of resamples of ``len(values)`` controls (with replacement).
+    seed : int, optional
+        Random seed.
+
+    Returns
+    -------
+    float
+        One-sided p value of a median that low without rain.
+    """
+    values, control = np.asarray(values), np.asarray(control)
+    rng = np.random.default_rng(seed)
+    meds = np.median(rng.choice(control, (nResample, len(values))), axis=1)
+    return float((meds <= np.median(values)).mean())
+
+
 def dailyCoverage(intervals):
     """
     Daily (UTC) data coverage and rain share.

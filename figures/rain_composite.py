@@ -8,8 +8,54 @@ import common
 from visssinsects import analysis
 
 NAME = "rain_composite"
-CLASSES = ["light", "moderate", "heavy"]
-COLORS = {"light": common.SKY, "moderate": common.ORANGE, "heavy": common.VERMILLION}
+AMS_CLASSES = ["light", "moderate", "heavy"]
+COLORS = {
+    "light": common.SKY,
+    "moderate": common.ORANGE,
+    "heavy": common.VERMILLION,
+    "moderate/heavy": common.VERMILLION,
+}
+# macro name part of each class
+SHORT = {
+    "light": "Light",
+    "moderate": "Moderate",
+    "heavy": "Heavy",
+    "moderate/heavy": "ModHeavy",
+}
+
+
+def compositeClasses(events, cfg):
+    """
+    Classes of the composite: the AMS classes, or light and moderate/heavy.
+
+    With ``rainComposite.combineModerateHeavy`` the few moderate and heavy events are
+    averaged together.
+    """
+    if cfg.get("combineModerateHeavy", False):
+        merged = events["class"].replace(
+            {"moderate": "moderate/heavy", "heavy": "moderate/heavy"}
+        )
+        return events.assign(**{"class": merged}), ["light", "moderate/heavy"]
+    return events, AMS_CLASSES
+
+
+def classMacros(events, prefix):
+    """Number, duration, peak rate and usable share of the events per AMS class."""
+    macros = {}
+    for cls in AMS_CLASSES:
+        nEv = events[events["class"] == cls]
+        short = SHORT[cls]
+        macros[f"rain{prefix}NEvents{short}"] = common.fmt(len(nEv))
+        macros[f"rain{prefix}MedianDuration{short}"] = common.fmt(
+            nEv["duration_min"].median()
+        )
+        macros[f"rain{prefix}MedianPeak{short}"] = common.fmt(
+            nEv["peak_rate_mmh"].median(), 1
+        )
+        macros[f"rain{prefix}ObservedFraction{short}"] = common.fmt(
+            nEv["observed_fraction"].mean() * 100
+        )
+    return macros
 
 
 def heavyRainCheck(insects, intervals, config):
@@ -47,9 +93,11 @@ def heavyRainCheck(insects, intervals, config):
     return macros
 
 
-def composite(axes, events, counts, intervals, cfg, lags, baseline, prefix):
+def composite(axes, events, classes, counts, intervals, cfg, lags, baseline, prefix):
     """
     Composite of one set of events (day or night) in a column of three panels.
+
+    ``classes`` are the values of ``events["class"]`` shown.
 
     Returns the macros (names start with ``rain{prefix}``) and the rates relative to
     the baseline.
@@ -57,13 +105,25 @@ def composite(axes, events, counts, intervals, cfg, lags, baseline, prefix):
     comp = analysis.rainComposite(counts, intervals, events, lags)
     rel = analysis.relativeToBaseline(comp, "n", baseline, cfg.minBaselineIntervals)
     used = events.loc[rel["event"].unique()]
+    # dry control onsets at the same time of day (other days)
+    window = (cfg.baselineLagsMin[0], cfg.afterLagsMin[1])
+    ctrlEvents = analysis.controlOnsets(
+        events, intervals, cfg.controlMaxShiftDays, window
+    )
+    ctrlLags = [lag for lag in lags if window[0] <= lag <= window[1]]
+    ctrlRel = analysis.relativeToBaseline(
+        analysis.rainComposite(counts, intervals, ctrlEvents, ctrlLags),
+        "n",
+        baseline,
+        cfg.minBaselineIntervals,
+    )
     macros = {
         f"rain{prefix}NEventsUsed": common.fmt(len(used)),
     }
-    for cls in CLASSES:
+    for cls in classes:
         sub = rel[rel["class"] == cls]
         nEv = events[events["class"] == cls]
-        short = cls.capitalize()
+        short = SHORT[cls]
         macros[f"rain{prefix}NEvents{short}"] = common.fmt(len(nEv))
         macros[f"rain{prefix}NUsed{short}"] = common.fmt((used["class"] == cls).sum())
         macros[f"rain{prefix}MedianDuration{short}"] = common.fmt(
@@ -99,6 +159,27 @@ def composite(axes, events, counts, intervals, cfg, lags, baseline, prefix):
             if lag in mean.index:
                 macros[f"rain{prefix}Rel{short}Lag{word}"] = common.fmt(mean[lag], 2)
                 macros[f"rain{prefix}Rel{short}N{word}"] = common.fmt(n[lag])
+        # per event: mean relative rate in the window after the onset (robust to the
+        # single intervals of single events that dominate the mean at one lag),
+        # compared with dry control onsets at the same time of day
+        after = analysis.windowRatio(sub, cfg.afterLagsMin)
+        ctrl = analysis.windowRatio(ctrlRel[ctrlRel["class"] == cls], cfg.afterLagsMin)
+        macros[f"rain{prefix}After{short}Median"] = common.fmt(after.median(), 2)
+        macros[f"rain{prefix}After{short}N"] = common.fmt(len(after))
+        macros[f"rain{prefix}After{short}NBelow"] = common.fmt((after < 1).sum())
+        macros[f"rain{prefix}Control{short}Median"] = common.fmt(ctrl.median(), 2)
+        macros[f"rain{prefix}Control{short}N"] = common.fmt(len(ctrl))
+        macros[f"rain{prefix}Control{short}BelowPercent"] = common.fmt(
+            100 * (ctrl < 1).mean()
+        )
+        p = analysis.medianBelowControl(after, ctrl, cfg.controlNResample)
+        macros[f"rain{prefix}After{short}P"] = common.fmtP(p)
+        print(
+            f"{prefix or 'Day'} {cls}: after/baseline median {after.median():.2f}"
+            f" ({(after < 1).sum()}/{len(after)} below 1), control"
+            f" {ctrl.median():.2f} ({100 * (ctrl < 1).mean():.0f} % below 1,"
+            f" n = {len(ctrl)}), p = {p:.4f}"
+        )
         # events with more insects in the onset interval than in the baseline
         zero = sub[sub["lag_min"] == 0]
         macros[f"rain{prefix}NUp{short}LagZero"] = common.fmt(
@@ -117,7 +198,7 @@ def composite(axes, events, counts, intervals, cfg, lags, baseline, prefix):
     ymax = 5
     axes[0].set_ylim(0, ymax)
     off = []
-    for cls in CLASSES:
+    for cls in classes:
         g = rel[rel["class"] == cls].groupby("lag_min")["relative"]
         m, n, se = g.mean(), g.count(), g.sem()
         for lag in m.index[(m > ymax) & (n >= cfg.minEvents)]:
@@ -164,11 +245,13 @@ def main():
         (("day", "", day), ("night", "Night", ~day))
     ):
         ev = events[sel].copy()
+        macros.update(classMacros(ev, prefix))
+        ev, classes = compositeClasses(ev, cfg)
         counts = analysis.intervalCounts(
             insects, intervals, config.insects.analysis.sample, when=when
         )
         m, rel, used = composite(
-            axes[:, k], ev, counts, intervals, cfg, lags, baseline, prefix
+            axes[:, k], ev, classes, counts, intervals, cfg, lags, baseline, prefix
         )
         macros.update(m)
         macros[f"rainNEvents{'Day' if when == 'day' else 'Night'}"] = common.fmt(
@@ -203,6 +286,10 @@ def main():
 
     macros["rainBaselineStart"] = common.fmt(-cfg.baselineLagsMin[0])
     macros["rainBaselineEnd"] = common.fmt(-cfg.baselineLagsMin[1])
+    macros["rainAfterStart"] = common.fmt(cfg.afterLagsMin[0])
+    macros["rainAfterEnd"] = common.fmt(cfg.afterLagsMin[1])
+    macros["rainControlMaxShiftDays"] = common.fmt(cfg.controlMaxShiftDays)
+    macros["rainControlNResample"] = common.fmt(cfg.controlNResample)
     macros.update(heavyRainCheck(insects, intervals, config))
     common.writeMacros(NAME, macros)
 
