@@ -274,39 +274,87 @@ def matchDetections(leader, follower, config, interval, fallbackOffset=None):
     sigma = dict(settings.sigma)
     mu = {"Z": 0, "H": 0, "I": offset}
     delta = dict(settings.delta)
-    with contextlib.redirect_stdout(io.StringIO()):
-        matched, disputed, _, _ = vmatching.doMatch(
-            lDat,
-            fDat,
-            sigma,
-            mu,
-            delta,
-            config,
-            rotate,
-            False,
-            minProp=settings.minProbability,
+    blocks = []
+    for lBlock, fBlock in _frameBlocks(lDat, fDat, offset, settings.blockDetections):
+        with contextlib.redirect_stdout(io.StringIO()):
+            matched, disputed, _, _ = vmatching.doMatch(
+                lBlock,
+                fBlock,
+                sigma,
+                mu,
+                delta,
+                config,
+                rotate,
+                False,
+                minProp=settings.minProbability,
+            )
+        if matched is None:
+            continue
+        lPid = matched["det_id"].sel(camera=config.leader).values
+        fPid = matched["det_id"].sel(camera=config.follower).values
+        block = pd.DataFrame(
+            {
+                "leader_pid": lPid,
+                "follower_pid": fPid,
+                "score": matched["matchScore"].values,
+                "leader_track": matched["track_id"].sel(camera=config.leader).values,
+                "follower_track": matched["track_id"]
+                .sel(camera=config.follower)
+                .values,
+            }
         )
-    if matched is None:
-        return empty, offset, estimated
-
-    lPid = matched["det_id"].sel(camera=config.leader).values
-    fPid = matched["det_id"].sel(camera=config.follower).values
-    pairs = pd.DataFrame(
-        {
-            "leader_pid": lPid,
-            "follower_pid": fPid,
-            "score": matched["matchScore"].values,
-            "leader_track": matched["track_id"].sel(camera=config.leader).values,
-            "follower_track": matched["track_id"].sel(camera=config.follower).values,
+        # doMatch returns positions in the (sorted) input, translate to pids
+        disputedPairs = {
+            (int(lBlock.pid.values[i]), int(fBlock.pid.values[j])) for i, j in disputed
         }
-    )
-    # doMatch returns positions in the (sorted) input, translate to pids
-    disputedPairs = {
-        (int(lDat.pid.values[i]), int(fDat.pid.values[j])) for i, j in disputed
-    }
-    isDisputed = [(int(a), int(b)) in disputedPairs for a, b in zip(lPid, fPid)]
-    pairs = pairs[~np.array(isDisputed, dtype=bool)].reset_index(drop=True)
+        isDisputed = [(int(a), int(b)) in disputedPairs for a, b in zip(lPid, fPid)]
+        blocks.append(block[~np.array(isDisputed, dtype=bool)])
+    if len(blocks) == 0:
+        return empty, offset, estimated
+    pairs = pd.concat(blocks).reset_index(drop=True)
     return pairs, offset, estimated
+
+
+def _frameBlocks(leader, follower, offset, maxDetections):
+    """
+    Split both cameras into blocks of consecutive frames for `doMatch`.
+
+    ``VISSSlib.matching.doMatch`` holds several dense leader x follower matrices, which
+    needs hundreds of GB for busy intervals (> 100 000 detections). Detections can only
+    match if their capture ids differ by ``offset`` (``sigma.I`` is much smaller than one
+    frame), so the leader is cut into blocks of whole frames and every block gets the
+    follower frames shifted by ``offset``. No possible pair is split and every detection
+    is in exactly one block, so the result is the same as without blocks.
+
+    Parameters
+    ----------
+    leader, follower : xarray.Dataset
+        Data prepared by `_prepare` (dimension ``fpid``).
+    offset : int
+        Follower minus leader capture id.
+    maxDetections : int
+        Approximate number of leader detections per block (whole frames are kept).
+
+    Yields
+    ------
+    tuple of xarray.Dataset
+        Leader and follower data of one block; blocks without follower data are
+        skipped.
+    """
+    lId = leader["capture_id"].values.astype(np.int64)
+    fId = follower["capture_id"].values.astype(np.int64) - offset
+    frames, counts = np.unique(lId, return_counts=True)
+    blockOfFrame = np.cumsum(counts) // maxDetections
+    starts = frames[np.r_[0, np.flatnonzero(np.diff(blockOfFrame)) + 1]]
+    # every capture id belongs to the block of the last start at or before it, ids
+    # before the first leader frame to the first block
+    lBlock = np.maximum(np.searchsorted(starts, lId, side="right") - 1, 0)
+    fBlock = np.maximum(np.searchsorted(starts, fId, side="right") - 1, 0)
+    for k in range(len(starts)):
+        fSel = np.flatnonzero(fBlock == k)
+        if len(fSel) == 0:
+            continue
+        yield leader.isel(fpid=np.flatnonzero(lBlock == k)), follower.isel(fpid=fSel)
 
 
 def buildInsects(leaderTracks, followerTracks, matchedTracks):

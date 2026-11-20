@@ -280,6 +280,10 @@ insects:
     delta: {Z: 0.5, Y: 0.5, H: 1, T: 0.00714, I: 1}
     # pairs of detections with a joint probability below this are never matched
     minProbability: 1.0e-10
+    # doMatch keeps dense leader x follower matrices; busy intervals (11 June 12:30: 131 000 x 51 000
+    # detections) need > 400 GB in one piece. Matching runs in blocks of whole frames with about this many
+    # leader detections (same result, see visssinsects.matching._frameBlocks)
+    blockDetections: 2000
   # Level 3: one row per insect (visssinsects.level3)
   level3:
     # level 3 criterion of the paper: at least this many frames

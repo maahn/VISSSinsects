@@ -1,5 +1,6 @@
 """Matching of tracks with synthetic detections."""
 
+import copy
 import os
 
 import numpy as np
@@ -142,6 +143,16 @@ def test_match_detections_and_tracks(config):
     assert len(pairs) == 6
     assert set(pairs["leader_track"]) == {0} and set(pairs["follower_track"]) == {0}
 
+    # matching in blocks of single frames gives the same pairs
+    small = copy.deepcopy(config)
+    small.insects.matching.blockDetections = 1
+    blockPairs, _, _ = matching.matchDetections(leader, follower, small, interval)
+    pd.testing.assert_frame_equal(
+        blockPairs.sort_values("leader_pid").reset_index(drop=True),
+        pairs.sort_values("leader_pid").reset_index(drop=True),
+        check_dtype=False,
+    )
+
     tracks = matching.resolveTrackPairs(
         pairs["leader_track"], pairs["follower_track"], pairs["score"], 1
     )
@@ -149,6 +160,28 @@ def test_match_detections_and_tracks(config):
     # A once, B once, C once: three insects, not four
     assert len(insects) == 3
     assert insects["n_pairs"].tolist() == [6, 0, 0]
+
+
+def test_frame_blocks_partition():
+    # leader frames 0..9 with two detections each, follower shifted by OFFSET
+    lFrames = np.repeat(np.arange(10), 2)
+    fFrames = np.concatenate([np.arange(-3, 13), [5, 5]])
+    leader = _dataset(lFrames, lFrames, lFrames, lFrames).swap_dims({"pid": "fpid"})
+    follower = _dataset(fFrames, fFrames, fFrames, fFrames, captureOffset=OFFSET)
+    follower = follower.swap_dims({"pid": "fpid"})
+    blocks = list(matching._frameBlocks(leader, follower, OFFSET, 5))
+    assert len(blocks) > 1
+    lIds = np.concatenate([b[0]["capture_id"].values for b in blocks])
+    fIds = np.concatenate([b[1]["capture_id"].values for b in blocks]) - OFFSET
+    # every detection in exactly one block
+    assert sorted(lIds) == sorted(leader["capture_id"].values)
+    assert sorted(fIds) == sorted(follower["capture_id"].values - OFFSET)
+    # follower frames are in the block of the leader frame with the same shifted id
+    for lBlock, fBlock in blocks:
+        lo, hi = lBlock["capture_id"].values.min(), lBlock["capture_id"].values.max()
+        inside = fBlock["capture_id"].values - OFFSET
+        inLeaderRange = (inside >= lo) & (inside <= hi)
+        assert set(inside[inLeaderRange]) <= set(lBlock["capture_id"].values)
 
 
 def test_match_file_one_camera_only(config, tmp_path):
