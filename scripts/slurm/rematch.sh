@@ -8,7 +8,7 @@
 #   sbatch --export=ALL,ROTATION=no scripts/slurm/rematch.sh   # keep the alignment
 #
 #SBATCH --job-name=insects-rematch
-#SBATCH --partition=pq1
+#SBATCH --partition=pq2
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=64

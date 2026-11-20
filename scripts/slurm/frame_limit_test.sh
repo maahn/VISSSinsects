@@ -4,7 +4,7 @@
 #   sbatch --export=ALL,STAMPS="20240720-213000 20240720-111000" scripts/slurm/frame_limit_test.sh
 #
 #SBATCH --job-name=insects-framelimit
-#SBATCH --partition=pq1
+#SBATCH --partition=pq2
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=64
