@@ -111,9 +111,9 @@ def binnedMean(binned, cls):
     return g["relative"].mean(), g["relative"].sem(), g["relative"].count(), g
 
 
-def composite(axes, events, classes, counts, intervals, cfg, lags, baseline, prefix):
+def composite(ax, events, classes, counts, intervals, cfg, lags, baseline, prefix):
     """
-    Composite of one set of events (day or night) in a column of three panels.
+    Composite of one set of events (day or night) in one panel.
 
     The relative rate is averaged over ``cfg.binMin`` bins per event
     (`analysis.binComposite`) and shown with that of dry control onsets at the same
@@ -164,7 +164,8 @@ def composite(axes, events, classes, counts, intervals, cfg, lags, baseline, pre
             mean, se, n, g = binnedMean(data, cls)
             show = n[n >= cfg.minEvents].index
             x = show + half
-            axes[0].plot(
+            nUsed = (used["class"] == cls).sum()
+            ax.plot(
                 x,
                 mean[show],
                 "o--" if ctrlCurve else "o-",
@@ -172,9 +173,9 @@ def composite(axes, events, classes, counts, intervals, cfg, lags, baseline, pre
                 color=col,
                 mfc="white" if ctrlCurve else col,
                 zorder=3,
-                label=f"{cls}, dry control" if ctrlCurve else cls,
+                label=f"{cls}, dry control" if ctrlCurve else f"{cls} (n = {nUsed})",
             )
-            axes[0].fill_between(
+            ax.fill_between(
                 x,
                 (mean - se)[show],
                 (mean + se)[show],
@@ -191,18 +192,6 @@ def composite(axes, events, classes, counts, intervals, cfg, lags, baseline, pre
                     )
             if ctrlCurve:
                 continue
-            raining = g["raining"].mean()
-            axes[1].plot(
-                n.index + half,
-                n.values,
-                "o-",
-                ms=3,
-                color=col,
-                label=f"{cls} (n = {len(nEv)})",
-            )
-            axes[2].plot(
-                raining.index + half, raining.values * 100, "o-", ms=3, color=col
-            )
             for b, word in BIN_WORDS.items():
                 if b in show:
                     macros[f"rain{prefix}Bin{short}N{word}"] = common.fmt(n[b])
@@ -236,20 +225,16 @@ def composite(axes, events, classes, counts, intervals, cfg, lags, baseline, pre
         macros[f"rain{prefix}Onset{short}Max"] = common.fmt(zero.max(), 0)
         print(f"   bins {binnedMean(binned, cls)[0].round(2).to_dict()}")
         print(f"   control {binnedMean(ctrlBinned, cls)[0].round(2).to_dict()}")
-    for ax in axes:
-        ax.axvline(0, color="0.4", lw=0.8)
-    axes[0].axhline(1, color="0.5", lw=0.6)
-    axes[0].axvspan(
+    ax.axvline(0, color="0.4", lw=0.8)
+    ax.axhline(1, color="0.5", lw=0.6)
+    ax.axvspan(
         cfg.baselineLagsMin[0],
         cfg.baselineLagsMin[1] + 10,
         color="0.5",
         alpha=0.1,
         lw=0,
     )
-    axes[1].legend(loc="center", fontsize=7)
-    axes[1].set_ylim(0, None)
-    axes[2].set_ylim(0, 100)
-    axes[2].set_xlabel("Time relative to rain onset (min)")
+    ax.set_xlabel("Time relative to rain onset (min)")
     return macros, rel, used
 
 
@@ -266,9 +251,9 @@ def main():
     # baseline is not mixed with the other one
     day = intervals["daylight"].astype(bool).reindex(events["onset"]).values
     fig, axes = plt.subplots(
-        3,
+        1,
         2,
-        figsize=(common.WIDTH, 7.2),
+        figsize=(common.WIDTH, 3.2),
         sharex=True,
         sharey="row",
         constrained_layout=True,
@@ -284,7 +269,7 @@ def main():
             insects, intervals, config.insects.analysis.sample, when=when
         )
         m, rel, used = composite(
-            axes[:, k], ev, classes, counts, intervals, cfg, lags, baseline, prefix
+            axes[k], ev, classes, counts, intervals, cfg, lags, baseline, prefix
         )
         macros.update(m)
         macros[f"rainNEvents{'Day' if when == 'day' else 'Night'}"] = common.fmt(
@@ -299,7 +284,7 @@ def main():
         macros[f"rain{prefix}ObservedFractionAll"] = common.fmt(
             ev["observed_fraction"].mean() * 100
         )
-        axes[0, k].set_title(
+        axes[k].set_title(
             f"Events starting {'by day' if when == 'day' else 'at night'}"
         )
         print(when)
@@ -313,12 +298,11 @@ def main():
             .agg(["count", "mean", "sem", "median"])
             .to_string()
         )
-    axes[0, 0].set_ylim(0, cfg.figureMaxRelative)
-    axes[0, 0].legend(loc="upper left", fontsize=6.5, ncol=2)
-    axes[0, 0].set_ylabel("Insect rate / pre-onset baseline")
-    axes[1, 0].set_ylabel("Events with a usable\n30-min bin")
-    axes[2, 0].set_ylabel("Intervals with gauge\nrain (%)")
-    for ax, letter in zip(axes.ravel(), "abcdef"):
+    axes[0].set_ylim(0, cfg.figureMaxRelative)
+    for ax in axes:
+        ax.legend(loc="upper left", fontsize=6, ncol=2)
+    axes[0].set_ylabel("Insect rate / pre-onset baseline")
+    for ax, letter in zip(axes, "ab"):
         common.panelLabel(ax, letter)
     common.saveFigure(fig, NAME)
 
