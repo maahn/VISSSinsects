@@ -317,11 +317,15 @@ def main():
         max(c.shape[0] for c in imgsL + imgsF),
         max(c.shape[1] for c in imgsL + imgsF),
     )
-    row = gs[2].subgridspec(1, nPairs * 2, wspace=0.05)
+    # leader and follower image of a pair touch; the gaps between the pairs take the
+    # space of the gaps of row d, so that the images have the same size there
+    gapD = 0.05 * (2 * nPairs - 1) / (nPairs - 1)  # in image widths
+    row = gs[2].subgridspec(1, nPairs, wspace=gapD / 2)
     for k, (il, iff, (_, r)) in enumerate(zip(imgsL, imgsF, shown.iterrows())):
         ms = (r["time"] - lead["time"].iloc[0]).total_seconds() * 1e3
+        pair = row[k].subgridspec(1, 2, wspace=0)
         for j, (cimg, name) in enumerate(((il, "L"), (iff, "F"))):
-            ax = fig.add_subplot(row[2 * k + j])
+            ax = fig.add_subplot(pair[j])
             ax.imshow(pad(cimg, size), cmap="gray", vmin=0, vmax=255)
             ax.set_title(f"{name} {ms:.0f} ms", fontsize=6, pad=2)
             ax.axis("off")
