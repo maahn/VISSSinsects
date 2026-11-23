@@ -414,3 +414,48 @@ def test_completeIntervals_fills_missing_days_and_trims_edges():
     assert out["leader_observed"].tolist() == [True, False, False, True]
     assert out["follower_status"].tolist() == ["ok", "missing", "missing", "ok"]
     assert out["n_insects"].tolist() == [1, 0, 0, 3]
+
+
+def _focusConfig():
+    return addict.Dict(
+        {"insects": {"level3": {"minBlur": 100}, "analysis": {"minMatchedPairs": 3}}}
+    )
+
+
+def test_inFocusSample_shares_by_size():
+    iv = _intervals(periods=2)
+    iv["daylight"] = True
+    iv["rain"] = [0.0, 1.0]
+    t0, t1 = iv.index
+    ins = _insects(
+        [t0, t0, t0, t0, t1],
+        camera=["both", "both", "leader", "follower", "leader"],
+        in_volume=[True, False, False, False, False],
+        n_matched_pairs=[5, 1, 0, 0, 0],
+        blur_leader=[300.0, 300.0, 300.0, np.nan, 300.0],
+        blur_follower=[20.0, 20.0, np.nan, 50.0, np.nan],
+        blur_median=[300.0, 300.0, 300.0, 50.0, 300.0],
+        Dmax_median=[1.0, 1.0, 1.0, 1.0, 1.0],
+    )
+    out = analysis.inFocusSample(ins, iv, _focusConfig(), sizeEdgeMm=2)
+    # in focus in the leader: sample, partial, leader-only; the follower-only insect
+    # is blurred and the insect of the rain interval is left out
+    row = out.loc[(True, False)]
+    assert row["n"] == 3
+    assert row["in_volume"] == pytest.approx(1 / 3)
+    assert row["partial"] == pytest.approx(1 / 3)
+    assert row["single"] == pytest.approx(1 / 3)
+
+
+def test_fewPairsShare():
+    iv = _intervals(periods=1)
+    iv["daylight"] = True
+    t0 = iv.index[0]
+    ins = _insects(
+        [t0] * 4,
+        camera=["both", "both", "both", "leader"],
+        n_matched_pairs=[10, 6, 2, 0],
+    )
+    share = analysis.fewPairsShare(ins, iv, _focusConfig(), when="day")
+    assert share["insects"] == pytest.approx(0.5)
+    assert share["frames"] == pytest.approx(2 / 16)

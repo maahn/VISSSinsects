@@ -400,6 +400,102 @@ def concentration(insects, intervals, config, when="all"):
     return float((seconds / volume).sum() / usable)
 
 
+def inFocusSample(insects, intervals, config, sizeEdgeMm):
+    """
+    Fate of the insects in focus in one camera, which are in the common volume.
+
+    The focal plane of each camera lies inside the common observation volume, so an
+    insect that is sharp in one camera (median blur of that camera at least
+    ``config.insects.level3.minBlur``) is in the common volume. Such an insect is in
+    the sample (``in_volume``), matched in fewer frames (``partial``: seen by both
+    cameras, at least ``minFramesLevel3`` frames) or seen by this camera only
+    (``single``: not detected or not matched by the other camera, at least
+    ``minFramesLevel3`` frames). Both cameras are pooled; intervals flagged as rain are
+    left out, because raindrops linked into tracks look like sharp single-camera
+    insects.
+
+    Parameters
+    ----------
+    insects, intervals : pandas.DataFrame
+        From `loadSeason` (insects with ``in_volume``, `addSampleFlags`).
+    config : addict.Dict
+        Settings.
+    sizeEdgeMm : float
+        ``Dmax_median`` limit between small and large insects [mm].
+
+    Returns
+    -------
+    pandas.DataFrame
+        Index (``daylight``, ``large``): ``n`` and the shares ``in_volume``,
+        ``partial`` and ``single``.
+    """
+    ok = intervals["usable"].astype(bool) & (intervals["rain"] != 1)
+    start = pd.DatetimeIndex(insects["interval_start"])
+    x = insects[start.isin(intervals.index[ok])]
+    light = intervals["daylight"].astype(bool)
+    enough = x["enough_frames"].astype(bool)
+    inVolume = x["in_volume"].astype(bool)
+    minBlur = config.insects.level3.minBlur
+    parts = []
+    for role in ("leader", "follower"):
+        near = x[f"blur_{role}"] >= minBlur
+        partial = (x["camera"] == "both") & ~inVolume & enough
+        single = (x["camera"] == role) & (x["blur_median"] >= minBlur) & enough
+        sel = near & (inVolume | partial | single)
+        parts.append(
+            pd.DataFrame(
+                {
+                    "daylight": light.reindex(
+                        pd.DatetimeIndex(x.loc[sel, "interval_start"])
+                    ).values,
+                    "large": (x.loc[sel, "Dmax_median"] >= sizeEdgeMm).values,
+                    "in_volume": inVolume[sel].values,
+                    "partial": partial[sel].values,
+                    "single": single[sel].values,
+                }
+            )
+        )
+    y = pd.concat(parts, ignore_index=True)
+    out = y.groupby(["daylight", "large"])[["in_volume", "partial", "single"]].mean()
+    out["n"] = y.groupby(["daylight", "large"]).size()
+    return out
+
+
+def fewPairsShare(insects, intervals, config, when="all"):
+    """
+    Insects matched in fewer than ``minMatchedPairs`` frames, relative to the sample.
+
+    Parameters
+    ----------
+    insects, intervals : pandas.DataFrame
+        From `loadSeason`.
+    config : addict.Dict
+        Settings.
+    when : str, optional
+        ``all``, ``day`` or ``night`` (see `intervalCounts`).
+
+    Returns
+    -------
+    dict
+        ``insects`` (number of such insects / number in the sample) and ``frames``
+        (their matched frames / matched frames of the sample), in usable intervals.
+    """
+    ok = intervals["usable"].astype(bool)
+    light = intervals["daylight"].astype(bool)
+    if when == "day":
+        ok = ok & light
+    elif when == "night":
+        ok = ok & ~light
+    start = pd.DatetimeIndex(insects["interval_start"])
+    x = insects[start.isin(intervals.index[ok]) & (insects["camera"] == "both")]
+    pairs = x["n_matched_pairs"]
+    few = pairs < config.insects.analysis.minMatchedPairs
+    return {
+        "insects": few.sum() / (~few).sum(),
+        "frames": pairs[few].sum() / pairs[~few].sum(),
+    }
+
+
 def concentrationIntegrals(insects, intervals, config, starts, ends, column=None):
     """
     Time integral of the concentration by day and night for time periods.

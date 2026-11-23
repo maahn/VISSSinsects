@@ -195,6 +195,20 @@ def main():
     m["procSharpOutsideDayPercent"] = c.fmt(
         100 * (extra & dayStart).sum() / (sample & dayStart).sum()
     )
+    # insects in focus in one camera (in the common volume) that the other camera did
+    # not see, and insects matched in fewer than minMatchedPairs frames
+    edge = ins.analysis.inFocusSizeEdgeMm
+    focus = analysis.inFocusSample(insects, intervals, config, edge)
+    m["procInFocusEdgeMm"] = c.fmt(edge)
+    for isDay, key in ((True, "Day"), (False, "Night")):
+        for large, size in ((False, "Small"), (True, "Large")):
+            r = focus.loc[(isDay, large)]
+            m[f"procInFocusSingle{size}{key}Percent"] = c.fmt(100 * r["single"])
+            m[f"procInFocusPartial{size}{key}Percent"] = c.fmt(100 * r["partial"])
+        few = analysis.fewPairsShare(insects, intervals, config, when=key.lower())
+        m[f"procFewPairsInsects{key}Percent"] = c.fmt(100 * few["insects"])
+        m[f"procFewPairsFrames{key}Percent"] = c.fmt(100 * few["frames"], 1)
+    print(focus)
     s = insects[sample]
     m["procMedianDmaxSample"] = c.fmt(s["Dmax_max"].median(), 1)
     m["procMedianFWLSample"] = c.fmt(s["FWL"].median(), 1)
