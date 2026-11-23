@@ -48,7 +48,7 @@ def loadSeason(config, days=None):
         sunrise and sunset).
     """
     insects, intervals = level3.readSeason(config, days)
-    intervals = addUsableFlags(intervals.sort_index(), config)
+    intervals = addUsableFlags(completeIntervals(intervals), config)
     weather = ancillary.readWeather(config)
     weather.index = weather.index.tz_localize(None)
     weather = weather[~weather.index.duplicated()]
@@ -67,6 +67,46 @@ def loadSeason(config, days=None):
     intervals["daylight"] = (centre.values >= rise) & (centre.values < sets)
     insects = addSampleFlags(insects, config)
     return insects, intervals
+
+
+def completeIntervals(intervals):
+    """
+    All 10-min intervals from the first to the last one recorded by a camera.
+
+    Days without a level 3 file (no recording at all) have no rows in the level 3
+    interval table; they are added as not observed, so that the gaps count as
+    unusable time and get the weather. Intervals before the first and after the last
+    recording (installation and removal day) are dropped.
+
+    Parameters
+    ----------
+    intervals : pandas.DataFrame
+        Level 3 interval table (index ``interval``) with ``{role}_observed``.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Sorted table on the complete 10-min grid; added rows have status
+        ``missing``, ``{role}_observed`` False and ``n_insects`` 0.
+    """
+    intervals = intervals.sort_index()
+    observed = intervals["leader_observed"].astype(bool) | intervals[
+        "follower_observed"
+    ].astype(bool)
+    if not observed.any():
+        return intervals
+    full = pd.date_range(
+        intervals.index[observed][0], intervals.index[observed][-1], freq=INTERVAL
+    )
+    added = ~full.isin(intervals.index)
+    out = intervals.reindex(full)
+    out.index.name = intervals.index.name
+    for role in ("leader", "follower"):
+        out.loc[added, f"{role}_status"] = "missing"
+        out[f"{role}_observed"] = out[f"{role}_observed"].fillna(False).astype(bool)
+    if "n_insects" in out:
+        out["n_insects"] = out["n_insects"].fillna(0).astype(int)
+    return out
 
 
 def addUsableFlags(intervals, config):

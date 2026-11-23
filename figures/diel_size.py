@@ -24,7 +24,7 @@ def main():
     window = common.sunWindowSolarHours(config, intervals)
 
     panels = [
-        ("biomass_mg", fig_cfg.biomassBinsMg, "mg", "Dry biomass class"),
+        ("biomass_mg", fig_cfg.biomassBinsMg, "mg", "Dry mass class"),
         ("body_length", fig_cfg.bodyLengthBinsMm, "mm", "Body length class"),
     ]
     fig, axes = plt.subplots(

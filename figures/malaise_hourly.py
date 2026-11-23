@@ -72,7 +72,7 @@ def main():
     series = [
         ("malaise_mg_per_h", "Malaise biomass", common.VERMILLION),
         ("n_per_h", "VISSS count", common.BLUE),
-        ("biomass_mg_per_h", "VISSS biomass (FWL)", common.GREEN),
+        ("biomass_mg_per_h", "VISSS dry mass", common.GREEN),
     ]
     for col, label, color in series:
         y = hourly[col] / hourly.loc[ok, col].max()
@@ -98,7 +98,7 @@ def main():
     }
     pairs = [
         ("n_per_h", "VISSS count (insects h$^{-1}$)", "Count"),
-        ("biomass_mg_per_h", "VISSS biomass (mg h$^{-1}$)", "Biomass"),
+        ("biomass_mg_per_h", "VISSS dry mass (mg h$^{-1}$)", "Biomass"),
     ]
     for k, (col, label, short) in enumerate(pairs):
         ax = fig.add_subplot(gs[1, k])

@@ -393,3 +393,24 @@ def test_trap_rate():
     assert r["r2"] == pytest.approx(1)
     assert r["k16"] == pytest.approx(5) and r["k84"] == pytest.approx(5)
     assert np.allclose(r["ratio"], 1)
+
+
+def test_completeIntervals_fills_missing_days_and_trims_edges():
+    index = pd.date_range("2024-07-01", periods=6, freq="10min", name="interval")
+    iv = pd.DataFrame(
+        {
+            "leader_status": "ok",
+            "follower_status": "ok",
+            "leader_observed": [False, True, True, True, True, False],
+            "follower_observed": [False, True, True, True, True, False],
+            "n_insects": [0, 1, 2, 0, 3, 0],
+        },
+        index=index,
+    )
+    # a missing stretch (no level 3 file) between rows 2 and 3
+    iv = iv.drop(index[[2, 3]])
+    out = analysis.completeIntervals(iv)
+    assert out.index.tolist() == index[1:5].tolist()
+    assert out["leader_observed"].tolist() == [True, False, False, True]
+    assert out["follower_status"].tolist() == ["ok", "missing", "missing", "ok"]
+    assert out["n_insects"].tolist() == [1, 0, 0, 3]

@@ -99,9 +99,9 @@ def main():
     series = [
         ("malaise_mg_per_h", "Malaise biomass", common.VERMILLION, "-"),
         ("n_per_h", "VISSS count, day", common.BLUE, "-"),
-        ("biomass_mg_per_h", "VISSS biomass (FWL), day", common.GREEN, "-"),
+        ("biomass_mg_per_h", "VISSS dry mass, day", common.GREEN, "-"),
         ("night_n_per_h", "VISSS count, night", common.BLUE, "--"),
-        ("night_biomass_mg_per_h", "VISSS biomass (FWL), night", common.GREEN, "--"),
+        ("night_biomass_mg_per_h", "VISSS dry mass, night", common.GREEN, "--"),
     ]
     fig = plt.figure(figsize=(common.WIDTH, 6.6), constrained_layout=True)
     gs = fig.add_gridspec(2, 2, height_ratios=[1, 1])
@@ -132,7 +132,7 @@ def main():
         ),
         (
             "biomass_mg_per_h",
-            "VISSS biomass (mg h$^{-1}$)",
+            "VISSS dry mass (mg h$^{-1}$)",
             common.GREEN,
             "Biomass",
         ),

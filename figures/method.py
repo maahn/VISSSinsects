@@ -229,28 +229,47 @@ def main():
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, 0.0), fontsize=6, ncol=1)
     common.panelLabel(ax, "b")
 
-    # (c, right) flight path in both cameras
-    ax = fig.add_subplot(top[2])
-    t0 = min(d["time"].min() for d in det.values())
-    for role, marker, cmap in (("leader", "o", "viridis"), ("follower", "s", "magma")):
-        d = det[role]
-        ms = (d["time"] - t0).dt.total_seconds() * 1e3
-        ax.plot(d["x"], d["y"], color=common.GREY, lw=0.6, zorder=1)
-        sc = ax.scatter(
-            d["x"], d["y"], c=ms, cmap="viridis", marker=marker, s=10, zorder=2
+    # (c, right) 3D flight path from the matched pairs: the cameras look from
+    # perpendicular horizontal directions, so the horizontal image position of each
+    # camera is one horizontal coordinate and the image row the common height
+    ax = fig.add_subplot(top[2], projection="3d")
+    xyz = (
+        pairs[["leader_pid", "follower_pid"]]
+        .merge(
+            det["leader"][["pid", "time", "x", "y"]].rename(
+                columns={"pid": "leader_pid", "x": "xL", "y": "yL"}
+            ),
+            on="leader_pid",
         )
-    ax.set_xlim(0, FRAME[0])
-    ax.set_ylim(FRAME[1], 0)
-    ax.set_aspect("equal")
-    ax.set_xlabel("x (px)")
-    ax.set_ylabel("y (px)")
-    ax.plot([], [], "o", color=common.GREY, ms=3, label="leader camera")
-    ax.plot([], [], "s", color=common.GREY, ms=3, label="follower camera")
-    ax.legend(loc="upper left", fontsize=6)
-    ax.set_xticks([0, 400, 800, 1200])
-    cb = fig.colorbar(sc, ax=ax, fraction=0.05, pad=0.04)
+        .merge(
+            det["follower"][["pid", "x"]].rename(
+                columns={"pid": "follower_pid", "x": "xF"}
+            ),
+            on="follower_pid",
+        )
+        .sort_values("time")
+    )
+    X = xyz["xL"].values * mmPerPx
+    Y = xyz["xF"].values * mmPerPx
+    Z = (FRAME[1] - xyz["yL"].values) * mmPerPx
+    ms = (xyz["time"] - xyz["time"].iloc[0]).dt.total_seconds().values * 1e3
+    ax.plot(X, Y, Z, color=common.GREY, lw=0.6)
+    sc = ax.scatter(X, Y, Z, c=ms, cmap="viridis", s=8, depthshade=False)
+    ax.set_xlim(0, FRAME[0] * mmPerPx)
+    ax.set_ylim(0, FRAME[0] * mmPerPx)
+    ax.set_zlim(0, FRAME[1] * mmPerPx)
+    ax.set_box_aspect((FRAME[0], FRAME[0], FRAME[1]))
+    ax.set_xlabel("leader x (mm)", fontsize=6, labelpad=-6)
+    ax.set_ylabel("follower x (mm)", fontsize=6, labelpad=-6)
+    ax.set_zlabel("height (mm)", fontsize=6, labelpad=-4)
+    ax.tick_params(labelsize=5, pad=-2)
+    for setTicks in (ax.set_xticks, ax.set_yticks):
+        setTicks([0, 25, 50, 75])
+    ax.set_zticks([0, 20, 40, 60])
+    ax.view_init(elev=20, azim=-60)
+    cb = fig.colorbar(sc, ax=ax, fraction=0.04, pad=0.2, shrink=0.7)
     cb.set_label("time (ms)")
-    common.panelLabel(ax, "c")
+    ax.text2D(0.0, 1.04, "c", transform=ax.transAxes, fontweight="bold", fontsize=9)
 
     # (d) track: leader crops along the track
     nShow = int(settings.nTrackFrames)

@@ -54,8 +54,9 @@ def main():
     nDay, nNight = day["n"].sum(), night["n"].sum()
     rateDay = nDay / (len(day) / 6)
     rateNight = nNight / (len(night) / 6)
-    nAll = len(insects[analysis.selectInsects(insects, "level3")])
-    nSample = len(insects[analysis.selectInsects(insects, sample)])
+    # usable intervals only (dense rain: raindrop tracks of many frames)
+    nAll = dayAll["n"].sum() + nightAll["n"].sum()
+    nSample = nDay + nNight
     iPeak = cycle["mean"].idxmax()
     sub = cycle[(cycle["hour"] >= 9) & (cycle["hour"] < 17)]
     iDay = sub["mean"].idxmax()
