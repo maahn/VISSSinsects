@@ -293,6 +293,9 @@ def main():
         macros[f"rain{prefix}MedianDurationAll"] = common.fmt(
             ev["duration_min"].median()
         )
+        # time of day of the onsets of the events with a baseline (controls share it)
+        onsetHour = intervals["solar_hour"].reindex(used["onset"]).median()
+        macros[f"rain{prefix}OnsetMedianSolarHour"] = common.fmt(onsetHour, 1)
         macros[f"rain{prefix}ObservedFractionAll"] = common.fmt(
             ev["observed_fraction"].mean() * 100
         )
