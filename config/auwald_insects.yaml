@@ -114,13 +114,12 @@ insects:
     # their frames matched (chance matches): 5.1 % at >= 1 pair, 3.5 % at 3, 1.4 % at 7 (at night 15, 10, 6 %);
     # season run with the old frame limit: 6,930 / 4,929 / 3,813 daytime insects. Higher limits lose fast insects.
     minMatchedPairs: 3
-    # size limit [mm] between small and large insects for the share of the in-focus insects (which are in the
-    # common volume) that the other camera did not detect (analysis.inFocusSample). Without rain intervals,
-    # 17 % (day) and 18 % (night) of the insects < 2 mm in focus in one camera were not seen by the other camera,
-    # 4-5 % of the larger ones. Insects matched in 1-2 frames mostly clipped the edge of the common volume (on
-    # 8 days both cameras saw them at the same time only in about these frames): +65 % insects by day, but only
-    # +3.8 % matched frames, i.e. concentration.
-    inFocusSizeEdgeMm: 2
+    # Insects matched in 1-2 frames mostly clipped the edge of the common volume (on 8 days both cameras saw
+    # them at the same time only in about these frames): +65 % insects by day, but only +3.8 % matched frames,
+    # i.e. concentration (analysis.fewPairsShare). Sharp single-camera insects do not indicate missed matches:
+    # small insects have a blur index >= 100 up to 38 mm from the focal plane (72-91 % of matched insects < 2 mm),
+    # so sharp ones can lie outside the common volume; minContrast 20 or 35 instead of 50 gave no more matched
+    # insects (3 days, Nov 2026).
     # insects and intervals (pickled analysis.loadSeason tables) of the season run with the frame limit of the
     # original code (level1detect.maxMovingObjects 5), for the numbers of what that limit lost (figures/processing.py)
     frameLimitReference:

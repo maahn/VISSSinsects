@@ -422,31 +422,6 @@ def _focusConfig():
     )
 
 
-def test_inFocusSample_shares_by_size():
-    iv = _intervals(periods=2)
-    iv["daylight"] = True
-    iv["rain"] = [0.0, 1.0]
-    t0, t1 = iv.index
-    ins = _insects(
-        [t0, t0, t0, t0, t1],
-        camera=["both", "both", "leader", "follower", "leader"],
-        in_volume=[True, False, False, False, False],
-        n_matched_pairs=[5, 1, 0, 0, 0],
-        blur_leader=[300.0, 300.0, 300.0, np.nan, 300.0],
-        blur_follower=[20.0, 20.0, np.nan, 50.0, np.nan],
-        blur_median=[300.0, 300.0, 300.0, 50.0, 300.0],
-        Dmax_median=[1.0, 1.0, 1.0, 1.0, 1.0],
-    )
-    out = analysis.inFocusSample(ins, iv, _focusConfig(), sizeEdgeMm=2)
-    # in focus in the leader: sample, partial, leader-only; the follower-only insect
-    # is blurred and the insect of the rain interval is left out
-    row = out.loc[(True, False)]
-    assert row["n"] == 3
-    assert row["in_volume"] == pytest.approx(1 / 3)
-    assert row["partial"] == pytest.approx(1 / 3)
-    assert row["single"] == pytest.approx(1 / 3)
-
-
 def test_fewPairsShare():
     iv = _intervals(periods=1)
     iv["daylight"] = True
