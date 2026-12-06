@@ -6,13 +6,10 @@ Snowfall Sensor (VISSS) for monitoring of aerial insects"* (Addison et al., in p
 that is not insect-specific (file handling, configuration, background subtraction, metadata,
 camera geometry) comes from [VISSSlib](https://github.com/maahn/VISSSlib).
 
-Status: under construction, see [PLAN.md](PLAN.md).
-
 ## Processing levels
 
 | Level | Module | What it does |
 |---|---|---|
-| 0 | `level0` | Screen 10-min intervals for rain vs. insects using the standard VISSSlib `level1detect` files |
 | 1 | `detection` | Insect detection in the raw video, body/wing separation, forewing length |
 | 2 | `tracking` | Group detections of the same insect across frames (per camera) |
 | 2.5 | `matching` | Combine leader and follower camera observations |
@@ -36,6 +33,7 @@ Requires [VISSSlib](https://github.com/maahn/VISSSlib) from its main branch, com
 - `data/ancillary/`: small external inputs (Malaise trap, weather station, solar times), see its README
 - `legacy/`: read-only snapshot of the original code by F. Addison and its outputs, kept for regression checks (local only, not in this repository)
 - `overleaf/`: the paper (separate git repository synced with Overleaf; ignored here)
+- `AI.md`: pipeline notes and analysis decisions
 
 ## License
 

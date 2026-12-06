@@ -27,7 +27,7 @@ override:
     # the quicklooks (visssinsects.quicklooks) can show blurry insects too
     minBlur4picturewrite: 0
     minSize4picturewrite: 0
-    rejectBorderParticles: true  # as in the original code; the paper text claims the opposite (to be decided)
+    rejectBorderParticles: true  # as in the original code
     backSubKW:
       dist2Threshold: 75
       detectShadows: false
@@ -237,7 +237,7 @@ insects:
     # than 150 px falls from 95 % (2-5 frames apart) to 71 % (6-10), 51 % (11-20), 43 % (21-40), 25 % (41-140) and
     # 14 % (141-700); random pairs of positions are 5 %. Corrected for that, 86 % of the pairs 21-40 frames apart
     # and 72 % of those 41-140 frames apart (at < 150 px) are the same insect, but only 58 % at 141-700 frames.
-    # Crop mosaics (PLAN.md 4e) agree. Tracks on 16 June (both cameras, all fixes) for a gap of 5/20/40/140/700:
+    # Crop mosaics agree. Tracks on 16 June (both cameras, all fixes) for a gap of 5/20/40/140/700:
     # 8323/7615/7409/7169/6699, no knee, so the limit is set by this purity.
     maxFrameGap: 140
     # largest plausible centroid displacement of one insect per frame [px]. The 95 % quantile of the displacement

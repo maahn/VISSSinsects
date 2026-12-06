@@ -11,11 +11,10 @@ One script per figure. Each script
   `overleaf/numbers.tex`),
 - takes no hard-coded paths or thresholds except plot styling; analysis parameters live in `config.insects.analysis`.
 
-Common choices (PLAN.md 4g):
+Common choices (see also `AI.md`):
 
-- One sample for all statistics, `config.insects.analysis.sample` (`sharp`: >= 7 frames and sharp). Blurred insects
-  (`level3`) only give the sample size they would add (`diel_cycle.py` macros), no own analysis.
-- Rates are insects per observed hour (usable = both cameras observed).
+- One sample for all statistics, `config.insects.analysis.sample` (`matched`: seen by both cameras).
+- Rates are insects per observed hour (usable = both cameras observed, not drop-rich).
 - **Day and night separately.** Night counts are dominated by insects attracted by the VISSS backlight. Meteorology,
   Malaise and rain use daytime rates (`when="day"`); night only as sensitivity (numbers, not extra panels unless noted).
 - Time of day in local mean solar time (`solar_hour`); UTC for dates.
