@@ -39,7 +39,7 @@ def main():
 
     ax = axes[1]
     ax.bar(days, daily["precipitation_mm"], width=1.0, color=common.BLUE)
-    ax.set_ylabel("Daily rain (mm)")
+    ax.set_ylabel("Daily rain amount (mm)")
     common.panelLabel(ax, "b")
 
     ax = axes[2]
@@ -59,7 +59,7 @@ def main():
         label="intervals flagged as rain",
     )
     ax.set_ylim(0, 100)
-    ax.set_ylabel("Share of the day (%)")
+    ax.set_ylabel("Fraction of the day (%)")
     ax.legend(loc="lower left", bbox_to_anchor=(0.05, 1.0), ncol=2)
     common.panelLabel(ax, "c")
     common.seasonMonths(ax)
