@@ -41,3 +41,7 @@ export PYTHONPATH=src:/home/mmaahn/projectsSrv/VISSSlib/.claude/worktrees/insect
 - `data/ancillary/`: small external inputs (Malaise trap, weather station, solar times), see its README
 - `legacy/`: read-only snapshot of the original code by F. Addison and its outputs, kept for regression checks
 - `overleaf/`: the paper (separate git repository synced with Overleaf; ignored here)
+
+## License
+
+GNU General Public License v3.0 or later, see [LICENSE](LICENSE).
