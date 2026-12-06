@@ -24,13 +24,8 @@ Status: under construction, see [PLAN.md](PLAN.md).
 pip install -e .
 ```
 
-Requires VISSSlib with the detection hooks from branch `insect-hooks` (commit d2b7e77, based on
-1.2.2 / e66a5e6) until they are merged into VISSSlib main. For development without touching the
-installed VISSSlib:
-
-```bash
-export PYTHONPATH=src:/home/mmaahn/projectsSrv/VISSSlib/.claude/worktrees/insect-hooks/src
-```
+Requires [VISSSlib](https://github.com/maahn/VISSSlib) from its main branch, commit 99653a7 or later
+(it contains the detection hooks used here).
 
 ## Layout
 

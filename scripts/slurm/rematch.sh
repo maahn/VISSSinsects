@@ -21,7 +21,7 @@ START=20240611
 NDAYS=121
 JOBS=${SLURM_CPUS_PER_TASK:-16}
 
-export PYTHONPATH=$REPO/src:/home/mmaahn/projectsSrv/VISSSlib/.claude/worktrees/insect-hooks/src
+export PYTHONPATH=$REPO/src
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 PYTHON=/projekt4/ag_maahn/mmaahn/miniforge/envs/py313/bin/python
 echo "visssinsects $(git -C $REPO rev-parse --short HEAD)"

@@ -23,7 +23,7 @@ SETTINGS=$REPO/config/auwald_insects.yaml
 JOBS=${SLURM_CPUS_PER_TASK:-16}
 NTASKS=${SLURM_ARRAY_TASK_COUNT:-1}
 TASK=${SLURM_ARRAY_TASK_ID:-0}
-export PYTHONPATH=$REPO/src:/home/mmaahn/projectsSrv/VISSSlib/.claude/worktrees/insect-hooks/src
+export PYTHONPATH=$REPO/src
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 PYTHON=/projekt4/ag_maahn/mmaahn/miniforge/envs/py313/bin/python
 echo "$(date -u) host $(hostname) task $TASK of $NTASKS, visssinsects $(git -C $REPO rev-parse --short HEAD)"

@@ -9,7 +9,7 @@ description = "Insect observations with the Video In Situ Snowfall Sensor (VISSS
 requires-python = ">=3.11"
 license = { text = "GPL-3.0-or-later" }
 dependencies = [
-    # developed against VISSSlib 1.2.2, git commit e66a5e6 (github.com/maahn/VISSSlib)
+    # needs VISSSlib main, git commit 99653a7 or later (github.com/maahn/VISSSlib)
     "VISSSlib>=1.2.2",
     "numpy",
     "scipy",

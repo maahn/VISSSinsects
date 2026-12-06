@@ -24,8 +24,8 @@ SETTINGS=$REPO/config/auwald_insects.yaml
 START=20240611
 JOBS=${SLURM_CPUS_PER_TASK:-16}
 
-# VISSSlib with the detection hooks (branch insect-hooks)
-export PYTHONPATH=$REPO/src:/home/mmaahn/projectsSrv/VISSSlib/.claude/worktrees/insect-hooks/src
+# VISSSlib is the installed one (main branch, with the detection hooks)
+export PYTHONPATH=$REPO/src
 # one OpenCV/BLAS thread per worker process
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 PYTHON=/projekt4/ag_maahn/mmaahn/miniforge/envs/py313/bin/python
@@ -33,7 +33,7 @@ PYTHON=/projekt4/ag_maahn/mmaahn/miniforge/envs/py313/bin/python
 DAY=$(date -u -d "$START + ${SLURM_ARRAY_TASK_ID:-0} days" +%Y%m%d)
 echo "$(date -u) host $(hostname) day $DAY jobs $JOBS"
 echo "visssinsects $(git -C $REPO rev-parse --short HEAD)," \
-    "VISSSlib $(git -C /home/mmaahn/projectsSrv/VISSSlib/.claude/worktrees/insect-hooks rev-parse --short HEAD)"
+    "VISSSlib $($PYTHON -c 'import VISSSlib; print(VISSSlib.__version__)')"
 
 cd $REPO
 for STEP in ${STEPS:-detect track match level3 quicklook grouping}; do

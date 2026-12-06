@@ -2,7 +2,7 @@
 
 One script per figure. Each script
 
-- is run as `python figures/<name>.py config/auwald_insects.yaml` (with `PYTHONPATH=src:<VISSSlib insect-hooks>/src`),
+- is run as `python figures/<name>.py config/auwald_insects.yaml` (with `PYTHONPATH=src` and VISSSlib from its main branch installed),
 - reads the data only through `visssinsects.analysis` (`loadSeason`, `intervalCounts`, `dielCycle`, `periodTotals`,
   `dailyTable`, `rainEvents`, `rainComposite`) and `visssinsects.ancillary`; it does no own normalisation that is not
   in `analysis` (add a function there instead, with a test),

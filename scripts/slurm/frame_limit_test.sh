@@ -13,7 +13,7 @@
 
 REPO=/home/mmaahn/projectsSrv/VISSSinsects2
 OUT=/projekt1/ag_maahn/data_obs_nobackup/auwald/insects_v2/eval_framelimit
-export PYTHONPATH=$REPO/src:/home/mmaahn/projectsSrv/VISSSlib/.claude/worktrees/insect-hooks/src
+export PYTHONPATH=$REPO/src
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 PYTHON=/projekt4/ag_maahn/mmaahn/miniforge/envs/py313/bin/python
 echo "$(date -u) host $(hostname), visssinsects $(git -C $REPO rev-parse --short HEAD)"
