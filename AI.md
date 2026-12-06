@@ -77,11 +77,3 @@ videos). Season runs: `scripts/slurm/season.sh`, then `rematch.sh`.
 - The Malaise comparison gives an effective sampling rate of the trap, never an air flow or
   wind speed: insects are not air tracers.
 - Notes to the authors are visible in the PDF (`\claude`, `\open`), not `%` comments.
-
-## Original analysis (`legacy/`)
-
-Its numbers are not comparable with the new ones. Main faults: unmatched insects counted twice;
-leader-only insects and single-camera intervals never counted; made-up dry mass of 1 mg without
-FWL; t-tests across different features for tracking; many-to-many matching without position
-check; an 8x12 erosion that cut off legs and wings; two different detection versions. Flaws
-reproduced from the body/wing code are marked `# LEGACY:` in `bodywing.py`.
