@@ -15,3 +15,6 @@ scripts/output/
 
 # original code and outputs (by F. Addison): local reference only, not published
 legacy/
+
+# unpacked Zenodo data package
+data/zenodo/
