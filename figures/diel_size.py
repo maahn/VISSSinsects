@@ -70,7 +70,7 @@ def main():
         ax.axhline(1, color="0.5", lw=0.6)
         common.shadeNight(ax, window)
         ax.axvline(12, color="0.5", lw=0.6, ls=":")
-        ax.set_ylabel("Rate / own 24 h mean")
+        ax.set_ylabel("Insect rate / own 24 h mean")
         ax.set_xlim(0, 24)
         ax.set_ylim(0, None)
         ax.legend(title=title, loc="upper center", ncol=1, bbox_to_anchor=(0.5, 1.0))

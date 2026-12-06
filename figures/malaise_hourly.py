@@ -78,7 +78,7 @@ def main():
         y = hourly[col] / hourly.loc[ok, col].max()
         # day and night samples are not connected over the nightly gap
         ax.plot(hourly["mid"][ok], y[ok], "o", ms=4, color=color, label=label)
-    ax.set_ylabel("Rate / maximum of the samples")
+    ax.set_ylabel("Value / maximum of the samples")
     ax.set_ylim(0, 1.05)
     ax.set_xlabel("Local civil time (CEST), centre of the sample")
     import matplotlib.dates as mdates

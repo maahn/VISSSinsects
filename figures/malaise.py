@@ -113,7 +113,7 @@ def main():
             label = f"{label} ($\\rho$ = {rho:.2f})"
         mfc = color if ls == "-" else "white"
         ax.plot(weekly["mid"], y, "o", ls=ls, ms=4, color=color, mfc=mfc, label=label)
-    ax.set_ylabel("Weekly rate / season maximum")
+    ax.set_ylabel("Weekly value / season maximum")
     ax.set_ylim(0, 1.05)
     common.seasonMonths(ax)
     # above the panel: the lines reach the season maximum in all parts of the season
