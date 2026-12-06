@@ -63,6 +63,31 @@ def trapRateMacros(config, insects, intervals, weekly):
     }
 
 
+def shortSampleMacros(mal, cfg):
+    """
+    Trap catch per hour in the samples of 11-14 June, which are shorter than a week.
+
+    The samples of at most ``cfg.maxHourlyH`` were all taken during the day and are
+    pooled; the two longer ones include the night.
+    """
+    short = mal[mal["duration_h"] <= cfg.maxHourlyH]
+    longer = mal[
+        (mal["duration_h"] > cfg.maxHourlyH) & (mal["duration_h"] < cfg.minWeeklyH)
+    ]
+    if len(longer) != 2:
+        raise ValueError(f"expected two samples including the night, got {len(longer)}")
+
+    def rate(d):
+        return common.fmt(d["biomass_g"].sum() * 1000 / d["duration_h"].sum())
+
+    macros = {"malShortRate": rate(short)}
+    for k, word in enumerate(("First", "Second")):
+        macros[f"malNightSampleRate{word}"] = rate(longer.iloc[[k]])
+        macros[f"malNightSampleH{word}"] = common.fmt(longer["duration_h"].iloc[k])
+    macros["malShortMaxH"] = common.fmt(cfg.maxHourlyH)
+    return macros
+
+
 def main():
     args = common.parseArgs(__doc__)
     config, insects, intervals = common.loadData(args)
@@ -123,6 +148,7 @@ def main():
     common.panelLabel(ax, "a")
 
     macros = {"malNWeekly": common.fmt(len(weekly))}
+    macros.update(shortSampleMacros(mal, cfg))
     pairs = [
         (
             "n_per_h",
