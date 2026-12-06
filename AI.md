@@ -18,7 +18,7 @@ It is a thin layer on top of VISSSlib (`/home/mmaahn/projectsSrv/VISSSlib`, inst
   under `config.insects`. No hard-coded paths or thresholds in code.
 - Outputs go to `insects_v2/{level}` on `/projekt1`. Never write into the old
   `/projekt1/ag_maahn/data_obs_nobackup/auwald/insects/` tree or into `/home/faddison`.
-- `legacy/` is read-only reference material: the original code (with known bugs, see PLAN.md §2)
+- `legacy/` (local only, ignored by git) is read-only reference material: the original code (with known bugs, see PLAN.md §2)
   and its outputs. Use it to understand intent and to compare results, never import from it.
 - `overleaf/` is a separate git repository synced with Overleaf. Do not push it without asking.
 - Formatting: `black` (line length 88). Docstrings in numpy style. Tests: `pytest tests/`.

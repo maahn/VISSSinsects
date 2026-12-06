@@ -39,7 +39,7 @@ export PYTHONPATH=src:/home/mmaahn/projectsSrv/VISSSlib/.claude/worktrees/insect
 - `scripts/slurm/`: batch processing
 - `figures/`: one script per paper figure; writes into `overleaf/figs/` and `overleaf/numbers.tex`
 - `data/ancillary/`: small external inputs (Malaise trap, weather station, solar times), see its README
-- `legacy/`: read-only snapshot of the original code by F. Addison and its outputs, kept for regression checks
+- `legacy/`: read-only snapshot of the original code by F. Addison and its outputs, kept for regression checks (local only, not in this repository)
 - `overleaf/`: the paper (separate git repository synced with Overleaf; ignored here)
 
 ## License

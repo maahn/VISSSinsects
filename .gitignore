@@ -12,3 +12,6 @@ slurm-*.out
 legacy/outputs/level1group.nc
 scripts/output/
 .claude/
+
+# original code and outputs (by F. Addison): local reference only, not published
+legacy/
