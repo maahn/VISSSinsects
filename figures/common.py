@@ -209,3 +209,11 @@ def plainLogTicks(ax, which="both"):
             axis.set_major_formatter(fmtr)
             axis.set_minor_locator(LogLocator(subs=(2, 5), numticks=20))
             axis.set_minor_formatter(fmtr)
+            # same tick length and pad, so that all labels are on one line
+            major = f"{axis.axis_name}tick.major."
+            axis.set_tick_params(
+                which="minor",
+                length=mpl.rcParams[major + "size"],
+                width=mpl.rcParams[major + "width"],
+                pad=mpl.rcParams[major + "pad"],
+            )
