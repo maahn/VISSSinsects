@@ -12,7 +12,6 @@ https://github.com/maahn/VISSSinsects (built on https://github.com/maahn/VISSSli
 | `insects.tar.gz` | `level3insects/YYYY/MM/DD/*.nc`: one netCDF file per day. `rotation/*.yaml`: daily camera alignment |
 | `ancillary.tar.gz` | Malaise trap biomass per sample (csv) and sunrise/sunset times for Leipzig 2024 |
 | `weather_station.tar.gz` | 10-min data of the weather station on top of the Leipzig Canopy Crane |
-| `frame_limit_reference.tar.gz` | Insect and interval tables of an earlier processing run with a lower frame limit (pandas pickles; only needed for the numbers on what that limit lost) |
 | `settings.tar.gz` | Processing settings; `auwald_insects_zenodo.yaml` points to the unpacked data |
 | `SHA256SUMS` | Checksums |
 

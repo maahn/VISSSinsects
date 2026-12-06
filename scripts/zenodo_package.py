@@ -51,11 +51,9 @@ def zenodoSettings(settings):
         key: f"{TARGET}/{Path(value).name}" if isinstance(value, str) else value
         for key, value in insects["ancillary"].items()
     }
+    # only for numbers that the paper does not use, not part of the package
     analysis = dict(insects["analysis"])
-    reference = dict(analysis["frameLimitReference"])
-    for key in ("insects", "intervals"):
-        reference[key] = f"{TARGET}/{Path(reference[key]).name}"
-    analysis["frameLimitReference"] = reference
+    analysis.pop("frameLimitReference", None)
     insects["analysis"] = analysis
     out["insects"] = insects
     return out
@@ -92,16 +90,6 @@ def main():
         archive(
             out, name, [(ancillary[k], os.path.basename(ancillary[k])) for k in keys]
         )
-
-    reference = config.insects.analysis.frameLimitReference
-    archive(
-        out,
-        "frame_limit_reference.tar.gz",
-        [
-            (reference[k], os.path.basename(reference[k]))
-            for k in ("insects", "intervals")
-        ],
-    )
 
     zenodoYaml = out / "auwald_insects_zenodo.yaml"
     zenodoYaml.write_text(yaml.safe_dump(zenodoSettings(settings), sort_keys=False))
