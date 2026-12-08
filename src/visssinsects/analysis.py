@@ -559,14 +559,45 @@ def skippedFrameShare(config, intervals):
     return 100 * skipped / frames if frames else np.nan
 
 
-def dielCycle(counts, intervals, binHours=1):
+def blockResamples(n, blockLength, nResample, seed=0):
+    """
+    Indices of a circular moving-block bootstrap of a series.
+
+    Blocks of consecutive entries are drawn with replacement, which keeps the
+    autocorrelation within a block, until the length of the series is reached.
+
+    Parameters
+    ----------
+    n : int
+        Length of the series.
+    blockLength : int
+        Length of the blocks.
+    nResample : int
+        Number of resampled series.
+    seed : int, optional
+        Seed of the random generator.
+
+    Returns
+    -------
+    numpy.ndarray
+        Indices, shape (nResample, n).
+    """
+    rng = np.random.default_rng(seed)
+    starts = rng.integers(0, n, (nResample, int(np.ceil(n / blockLength))))
+    index = (starts[:, :, None] + np.arange(blockLength)) % n
+    return index.reshape(nResample, -1)[:, :n]
+
+
+def dielCycle(counts, intervals, binHours=1, bootstrap=None):
     """
     Mean diel cycle of the insect rate in local mean solar time.
 
     The rate of every (solar day, hour bin) is the mean over its usable intervals;
-    the cycle is the mean over the days with its standard error, so that days with
-    few usable intervals do not get more weight and the SE reflects the
-    day-to-day variability.
+    the cycle is the mean over the days, so that days with few usable intervals do
+    not get more weight. Consecutive days are not independent (weather, population),
+    so the confidence interval comes from a moving-block bootstrap of whole days
+    (`blockResamples` on the full calendar, gaps included). All hour bins and
+    classes use the same resampled days.
 
     Parameters
     ----------
@@ -576,33 +607,55 @@ def dielCycle(counts, intervals, binHours=1):
         `loadSeason`.
     binHours : float, optional
         Width of the time bins [h].
+    bootstrap : dict, optional
+        ``blockDays``, ``nResample`` and ``level`` (confidence level [%]),
+        ``config.insects.analysis.bootstrap``.
 
     Returns
     -------
     pandas.DataFrame
         Columns ``hour`` (start of the bin), ``class`` (count column), ``mean``,
-        ``se`` [insects per hour], ``n_days``.
+        ``se`` [insects per hour, assuming independent days], ``n_days``, ``lag1``
+        (lag-1 autocorrelation of the daily rates, missing days skipped). With
+        ``bootstrap`` also the confidence limits ``lo``, ``hi`` of the mean and
+        ``relLo``, ``relHi`` of the mean divided by the mean over all hour bins.
     """
     meta = intervals.loc[counts.index]
     hourBin = np.floor(meta["solar_hour"].values / binHours) * binHours
     perHour = counts * (pd.Timedelta("1h") / INTERVAL)
     perHour["hour"] = hourBin
-    perHour["day"] = meta["solar_date"].values
+    perHour["day"] = pd.to_datetime(meta["solar_date"].values)
     daily = perHour.groupby(["day", "hour"]).mean()
+    calendar = pd.date_range(perHour["day"].min(), perHour["day"].max())
+    if bootstrap:
+        index = blockResamples(
+            len(calendar), bootstrap["blockDays"], bootstrap["nResample"]
+        )
+        tail = (100 - bootstrap["level"]) / 2
     out = []
     for col in counts.columns:
         g = daily[col].groupby(level="hour")
-        out.append(
-            pd.DataFrame(
-                {
-                    "hour": g.mean().index,
-                    "class": col,
-                    "mean": g.mean().values,
-                    "se": g.sem().values,
-                    "n_days": g.count().values,
-                }
-            )
+        cycle = pd.DataFrame(
+            {
+                "hour": g.mean().index,
+                "class": col,
+                "mean": g.mean().values,
+                "se": g.sem().values,
+                "n_days": g.count().values,
+            }
         )
+        table = daily[col].unstack("hour").reindex(calendar)
+        cycle["lag1"] = [table[h].autocorr(1) for h in cycle["hour"]]
+        if bootstrap:
+            table = table.values
+            valid = np.isfinite(table)
+            total = np.where(valid, table, 0)[index].sum(axis=1)
+            means = total / valid[index].sum(axis=1)  # (nResample, hour bins)
+            relative = means / means.mean(axis=1, keepdims=True)
+            limits = [tail, 100 - tail]
+            cycle["lo"], cycle["hi"] = np.nanpercentile(means, limits, axis=0)
+            cycle["relLo"], cycle["relHi"] = np.nanpercentile(relative, limits, axis=0)
+        out.append(cycle)
     return pd.concat(out, ignore_index=True)
 
 
@@ -855,6 +908,53 @@ def spearman(x, y):
         return np.nan, np.nan, int(ok.sum())
     rho, p = stats.spearmanr(x[ok], y[ok])
     return float(rho), float(p), int(ok.sum())
+
+
+def spearmanSeries(x, y, maxLagFraction=0.2):
+    """
+    Spearman rank correlation of two time series, with a p value for autocorrelation.
+
+    Autocorrelated series contain fewer independent values than pairs, so that the
+    usual p value is too small. The p value uses the effective number of pairs of
+    Pyper and Peterman (1998, their Eq. 1), computed from the autocorrelations of
+    the ranks: 1/nEff = 1/n + (2/n) sum_j (n - j)/n r_x(j) r_y(j).
+
+    Parameters
+    ----------
+    x, y : array-like
+        Same length, in time order on a regular time axis (gaps as NaN).
+    maxLagFraction : float, optional
+        Lags up to this fraction of the number of pairs are summed.
+
+    Returns
+    -------
+    rho, p : float
+        Coefficient and two-sided p value (t test with nEff - 2 degrees of freedom).
+    n : int
+        Number of pairs used.
+    nEff : float
+        Effective number of pairs (at most n).
+    """
+    from scipy import stats
+
+    rho, _, n = spearman(x, y)
+    if not np.isfinite(rho):
+        return rho, np.nan, n, np.nan
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    ok = np.isfinite(x) & np.isfinite(y)
+    rx = pd.Series(np.where(ok, x, np.nan)).rank()
+    ry = pd.Series(np.where(ok, y, np.nan)).rank()
+    total = 0.0
+    for lag in range(1, int(maxLagFraction * n) + 1):
+        term = (n - lag) / n * rx.autocorr(lag) * ry.autocorr(lag)
+        if np.isfinite(term):
+            total += term
+    nEff = float(np.clip(1 / (1 / n + 2 * total / n), 3, n))
+    if abs(rho) >= 1:
+        return rho, 0.0, n, nEff
+    t = rho * np.sqrt((nEff - 2) / (1 - rho**2))
+    return rho, float(2 * stats.t.sf(abs(t), nEff - 2)), n, nEff
 
 
 def binnedMedian(x, y, nBins=8, minCount=10):

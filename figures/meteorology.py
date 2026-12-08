@@ -29,6 +29,7 @@ def main():
     config, insects, intervals = common.loadData(args)
     settings = config.insects.analysis.figures.meteorology
     minCov = config.insects.analysis.minDailyCoverage
+    maxLag = config.insects.analysis.correlation.maxLagFraction
     macros = {}
 
     daily = {}
@@ -49,7 +50,7 @@ def main():
             ("day", common.BLUE, ""),
             ("night", common.PURPLE, "Night"),
         ):
-            d = daily[when]
+            d = daily[when].asfreq("D")  # regular time axis for the autocorrelation
             x, y = d[col], d["n_per_h"]
             ax.plot(x, y, ".", color=color, alpha=0.35, ms=4, zorder=2)
             b = analysis.binnedMedian(x, y, settings.nBins, settings.minBinCount)
@@ -64,12 +65,13 @@ def main():
                 zorder=3,
                 label="Day" if when == "day" else "Night",
             )
-            rho, p, n = analysis.spearman(x, y)
+            rho, p, n, nEff = analysis.spearmanSeries(x, y, maxLag)
             ptxt = "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
             texts.append(f"{when}: $\\rho$ = {rho:.2f}, {ptxt}")
             macros[f"met{name}{short}Rho"] = common.fmt(rho, 2)
             macros[f"met{name}{short}P"] = common.fmtP(p)
             macros[f"met{name}{short}N"] = common.fmt(n)
+            macros[f"met{name}{short}NEff"] = common.fmt(nEff)
         ax.text(
             0.03, 0.97, "\n".join(texts), transform=ax.transAxes, va="top", fontsize=7
         )
@@ -112,7 +114,6 @@ def main():
             label=label,
         )
         macros[f"metInt{name.capitalize()}Rho"] = common.fmt(rho, 2)
-        macros[f"metInt{name.capitalize()}P"] = common.fmtP(p)
         macros[f"metInt{name.capitalize()}N"] = common.fmt(n)
     # night: all intervals between sunset and sunrise
     cn = analysis.intervalCounts(
@@ -148,15 +149,14 @@ def main():
 
     # overall numbers
     macros["metIntNightRho"] = common.fmt(rho, 2)
-    macros["metIntNightP"] = common.fmtP(p)
     macros["metIntNightN"] = common.fmt(n)
     rho, p, n = analysis.spearman(meta["temperature_degC"], rate)
     macros["metIntAllDayRho"] = common.fmt(rho, 2)
-    macros["metIntAllDayP"] = common.fmtP(p)
     macros["metIntAllDayN"] = common.fmt(n)
     macros["metNDaysDay"] = common.fmt(daily["day"]["n_per_h"].notna().sum())
     macros["metNDaysNight"] = common.fmt(daily["night"]["n_per_h"].notna().sum())
     macros["metMinCoveragePercent"] = common.fmt(minCov * 100)
+    macros["corrMaxLagPercent"] = common.fmt(maxLag * 100)
     common.writeMacros(NAME, macros)
     for k, v in macros.items():
         print(k, v)

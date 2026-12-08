@@ -26,7 +26,7 @@ Common choices (see also `AI.md`):
 
 | script | content |
 |---|---|
-| `diel_cycle.py` | sharp insects per hour vs local solar time (1 h bins, mean +- SE over days, log y); night shaded with the range of sunrise/sunset over the season (band, not average); solar noon = 12. Macros for the factor that blurred insects would add. |
+| `diel_cycle.py` | sharp insects per hour vs local solar time (1 h bins, mean over days with block-bootstrap interval, log y); night shaded with the range of sunrise/sunset over the season (band, not average); solar noon = 12. Macros for the factor that blurred insects would add. |
 | `diel_size.py` | size-resolved diel cycle, `sharp` sample, 2 h bins: (a) biomass classes, (b) body length classes, each class normalised by its own 24 h mean; equal panel heights; class n in the legend; classes chosen so that each holds >= 500 insects. |
 | `meteorology.py` | daytime rate vs weather. Daily: T_max, T_mean, RH, rain hours, wind (above canopy, say so) with binned medians + IQR and Spearman rho/p. Interval scale: daytime rate vs interval temperature, stratified by time of day (morning / midday / afternoon). Night as numbers only. |
 | `rain_composite.py` | daytime rain events: insect rate relative to the event's pre-onset baseline (-60 to -10 min) vs lag (-60 to +180 min) per class light/moderate/heavy (mean +- SE over events), lower panel: number of events with a usable interval per lag and the fraction raining. Event counts and durations as numbers. |

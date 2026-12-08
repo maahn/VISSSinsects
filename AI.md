@@ -67,6 +67,10 @@ videos). Season runs: `scripts/slurm/season.sh`, then `rematch.sh`.
   implemented but disabled: the "wing" mask is mostly legs, antennae and blur halo. A better
   wing definition would be needed.
 - Spearman correlations; binned medians instead of linear fits on non-linear relations.
+- Daily rates are autocorrelated: the bands of the diel cycles are moving-block bootstrap intervals
+  of whole days (`analysis.bootstrap`), not standard errors.
+- p values of correlations between daily or weekly series use an effective number of pairs
+  (`analysis.spearmanSeries`, Pyper and Peterman 1998), because the series are autocorrelated.
 
 ## Paper
 

@@ -92,6 +92,7 @@ def main():
     args = common.parseArgs(__doc__)
     config, insects, intervals = common.loadData(args)
     cfg = config.insects.analysis.figures.malaise
+    maxLag = config.insects.analysis.correlation.maxLagFraction
     mal = ancillary.readMalaise(config)
     weekly = mal[mal["duration_h"] >= cfg.minWeeklyH].reset_index(drop=True)
     duration = (weekly["end"] - weekly["start"]) / pd.Timedelta("1h")
@@ -170,12 +171,13 @@ def main():
         for when, prefix, mfc in (("day", "", color), ("night", "Night", "white")):
             y = weekly[col] if when == "day" else weekly[f"night_{col}"]
             ax.plot(x, y, "o", color=color, mfc=mfc, ms=5, label=when.capitalize())
-            rho, p, n = analysis.spearman(x, y)
+            rho, p, n, nEff = analysis.spearmanSeries(x, y, maxLag)
             ptxt = "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
             texts.append(f"{when}: $\\rho$ = {rho:.2f}, {ptxt}")
             macros[f"mal{prefix}{short}Rho"] = common.fmt(rho, 2)
             macros[f"mal{prefix}{short}P"] = common.fmtP(p)
             macros[f"mal{prefix}{short}N"] = common.fmt(n)
+            macros[f"mal{prefix}{short}NEff"] = common.fmt(nEff)
         ax.set_xscale("log")
         ax.set_yscale("log")
         common.plainLogTicks(ax)
@@ -202,7 +204,9 @@ def main():
     low = weekly[weekly["coverage_all"] < 0.5]
     macros["malNLowCoverage"] = common.fmt(len(low))
     sub = weekly[weekly["coverage_all"] >= 0.5]
-    r = analysis.spearman(sub["malaise_mg_per_h"], sub["n_per_h"])
+    # samples with low coverage as gaps, so that the series keeps its time axis
+    good = weekly["n_per_h"].where(weekly["coverage_all"] >= 0.5)
+    r = analysis.spearmanSeries(weekly["malaise_mg_per_h"], good, maxLag)
     macros["malCountRhoCoverage"] = common.fmt(r[0], 2)
     macros["malCountPCoverage"] = common.fmtP(r[1])
     macros["malCountNCoverage"] = common.fmt(r[2])

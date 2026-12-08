@@ -126,6 +126,21 @@ insects:
       insects: /projekt1/ag_maahn/data_obs_nobackup/auwald/insects_v2/eval_framelimit/season_limit5.pkl.gz
       intervals: /projekt1/ag_maahn/data_obs_nobackup/auwald/insects_v2/eval_framelimit/season_limit5_intervals.pkl.gz
       maxMovingObjects: 5
+    # confidence bands of the diel cycles (analysis.dielCycle): moving-block bootstrap of whole days. Daily rates are
+    # autocorrelated (lag-1 0.1-0.7 depending on the hour, effective number of days 18-79 of ~115, Dec 2026; by day
+    # mostly the seasonal course: 0-0.2 after removing a 21-day running median, at night 0.3-0.5), so that
+    # the standard error over days is too small by a factor of about 1.3-2 (95 % half-width / 1.96 SE); blocks of one
+    # week cover the synoptic time scale.
+    bootstrap:
+      blockDays: 7
+      nResample: 4000
+      level: 95
+    # p values of correlations between time series (daily weather, weekly Malaise samples; analysis.spearmanSeries):
+    # effective number of pairs from the autocorrelations up to this fraction of the series length (Pyper and
+    # Peterman 1998). Daily insect rates and weather are autocorrelated (season, multi-day weather), so that the
+    # usual p values were too small (Malaise count rate: 0.029 instead of about 0.15, Dec 2026).
+    correlation:
+      maxLagFraction: 0.2
     # days with a smaller fraction of usable intervals (both cameras observed) get no daily rate
     minDailyCoverage: 0.5
     rainEvents:

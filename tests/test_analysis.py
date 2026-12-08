@@ -68,7 +68,31 @@ def test_dielCycle_mean_over_days():
     assert h0["mean"] == 12
     np.testing.assert_allclose(h0["se"], 6)
     assert h0["n_days"] == 2
+    assert "lag1" in diel
     assert diel[diel["hour"] == 5]["mean"].iloc[0] == 0
+
+
+def test_blockResamples_keeps_blocks():
+    index = analysis.blockResamples(10, 3, 50)
+    assert index.shape == (50, 10)
+    assert index.min() >= 0 and index.max() < 10
+    # consecutive (circular) entries within each block
+    np.testing.assert_array_equal((index[:, 1] - index[:, 0]) % 10, 1)
+    np.testing.assert_array_equal((index[:, 5] - index[:, 3]) % 10, 2)
+
+
+def test_dielCycle_bootstrap():
+    iv = _intervals()
+    times = list(pd.date_range("2024-07-01 00:00", periods=6, freq="10min")) * 1
+    times += list(pd.date_range("2024-07-02 00:00", periods=6, freq="10min")) * 3
+    counts = analysis.intervalCounts(_insects(times), iv)
+    boot = {"blockDays": 1, "nResample": 500, "level": 95}
+    diel = analysis.dielCycle(counts, iv, bootstrap=boot)
+    h0 = diel[diel["hour"] == 0].iloc[0]
+    # resamples of two days: mean 6, 12 or 18, the extremes each in a quarter
+    assert (h0["lo"], h0["mean"], h0["hi"]) == (6, 12, 18)
+    # all insects are in hour 0, so its share of the 24 h mean has no spread
+    assert h0["relLo"] == h0["relHi"]
 
 
 def test_periodTotals_normalised_by_observed_time():
@@ -162,6 +186,15 @@ def test_spearman_and_binnedMedian():
     y[5] = np.nan
     assert analysis.spearman(x, y)[2] == 99
     assert np.isnan(analysis.spearman([1, 2], [1, 2])[0])
+    # independent noise: about as many effective as actual pairs
+    rng = np.random.default_rng(0)
+    a, b = rng.normal(size=(2, 400))
+    rho, p, n, nEff = analysis.spearmanSeries(a, b)
+    assert n == 400 and nEff > 300
+    # two random walks: strongly autocorrelated, far fewer effective pairs
+    rho, p, n, nEff = analysis.spearmanSeries(np.cumsum(a), np.cumsum(b))
+    assert nEff < 40
+    assert p > analysis.spearman(np.cumsum(a), np.cumsum(b))[1]
     b = analysis.binnedMedian(x, 2 * x, nBins=4, minCount=5)
     assert len(b) == 4 and (b["n"] == 25).all()
     assert np.all(np.diff(b["median"]) > 0)

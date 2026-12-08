@@ -36,7 +36,9 @@ def main():
         counts = analysis.intervalCounts(
             insects, intervals, config.insects.analysis.sample, by=col, bins=bins
         )
-        cycle = analysis.dielCycle(counts, intervals, binH)
+        cycle = analysis.dielCycle(
+            counts, intervals, binH, config.insects.analysis.bootstrap
+        )
         nPer = counts.sum()
         small = nPer[nPer < fig_cfg.minClassInsects]
         if len(small):
@@ -51,8 +53,8 @@ def main():
             ax.plot(x, d["mean"] / norm, "o-", ms=3, color=color, label=label, zorder=3)
             ax.fill_between(
                 x,
-                (d["mean"] - d["se"]) / norm,
-                (d["mean"] + d["se"]) / norm,
+                d["relLo"],
+                d["relHi"],
                 color=color,
                 alpha=0.18,
                 lw=0,

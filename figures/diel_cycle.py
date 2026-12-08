@@ -18,7 +18,9 @@ def main():
     window = common.sunWindowSolarHours(config, intervals)
 
     counts = analysis.intervalCounts(insects, intervals, sample)
-    cycle = analysis.dielCycle(counts, intervals, binH)
+    cycle = analysis.dielCycle(
+        counts, intervals, binH, config.insects.analysis.bootstrap
+    )
     # all insects of at least minFramesLevel3 frames, in or outside the common volume:
     # only for the sample size and the shape of the cycle
     cycleAll = analysis.dielCycle(
@@ -30,8 +32,8 @@ def main():
     ax.plot(x, cycle["mean"], "o-", ms=3, color=common.VERMILLION, zorder=3)
     ax.fill_between(
         x,
-        cycle["mean"] - cycle["se"],
-        cycle["mean"] + cycle["se"],
+        cycle["lo"],
+        cycle["hi"],
         color=common.VERMILLION,
         alpha=0.3,
         lw=0,
@@ -137,8 +139,14 @@ def main():
         "dielDmaxNight": common.fmt(sel.loc[~sel["daylight"], "Dmax_max"].median(), 1),
     }
     macros.update(frames)
+    boot = config.insects.analysis.bootstrap
+    macros["dielBootBlockDays"] = common.fmt(boot.blockDays)
+    macros["dielBootNResample"] = common.fmt(boot.nResample)
+    macros["dielBootLevel"] = common.fmt(boot.level)
+    macros["dielLagOneMin"] = common.fmt(cycle["lag1"].min(), 2)
+    macros["dielLagOneMax"] = common.fmt(cycle["lag1"].max(), 2)
     common.writeMacros(NAME, macros)
-    print(cycle[["hour", "mean", "se", "n_days"]].to_string())
+    print(cycle[["hour", "mean", "se", "lo", "hi", "n_days"]].to_string())
 
 
 if __name__ == "__main__":
