@@ -15,7 +15,7 @@ Parameters are in ``config.insects.analysis``.
 import numpy as np
 import pandas as pd
 
-from . import ancillary, level3
+from . import ancillary, level3, paths, rain
 
 INTERVAL = pd.Timedelta("10min")
 
@@ -525,6 +525,38 @@ def trapRate(catch, integral, nBoot=2000, seed=0):
     k16, k84 = np.percentile(boot, [16, 84])
     r2 = 1 - ((M - k * X) ** 2).sum() / ((M - M.mean()) ** 2).sum()
     return {"k": k, "k16": k16, "k84": k84, "r2": r2, "ratio": M / (k * X)}
+
+
+def skippedFrameShare(config, intervals):
+    """
+    Share of the recorded frames that the detection skipped in the usable intervals.
+
+    Parameters
+    ----------
+    config : addict.Dict
+        Settings.
+    intervals : pandas.DataFrame
+        `loadSeason`.
+
+    Returns
+    -------
+    float
+        Skipped frames [%] of all frames of both cameras (`rain.skippedFrames`), NaN
+        without the metaDetection files (e.g. with the published data package).
+    """
+    usable = intervals.index[intervals["usable"].astype(bool)]
+    frames = skipped = 0
+    for day in usable.strftime("%Y%m%d").unique():
+        for role in rain.ROLES:
+            files = paths.listIntervalFiles(
+                config, "metaDetection", config[role], day, byInterval=True
+            )
+            for interval, fname in zip(files["interval"], files["fname"]):
+                if interval in usable:
+                    n, k = rain.skippedFrames(fname, config)
+                    frames += n
+                    skipped += k
+    return 100 * skipped / frames if frames else np.nan
 
 
 def dielCycle(counts, intervals, binHours=1):

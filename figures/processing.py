@@ -150,6 +150,9 @@ def main():
         ("Heavy", usable & flagged),
     ):
         m[f"procSkippedFrames{key}Percent"] = c.fmt(100 * skipped[mask].mean())
+    share = analysis.skippedFrameShare(config, intervals)
+    if np.isfinite(share):
+        m["procSkippedFramesOfAllPercent"] = f"{share:.2g}"
     m.update(frameLimitLoss(config, insects, intervals))
 
     # rain flag
