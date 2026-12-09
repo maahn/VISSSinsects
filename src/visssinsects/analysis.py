@@ -488,7 +488,7 @@ def concentrationIntegrals(insects, intervals, config, starts, ends, column=None
     return pd.DataFrame(rows)
 
 
-def trapRate(catch, integral, nBoot=2000, seed=0):
+def trapRate(catch, integral, nBoot=2000, level=95, seed=0):
     """
     Effective sampling rate of a trap from the VISSS concentration.
 
@@ -505,14 +505,16 @@ def trapRate(catch, integral, nBoot=2000, seed=0):
         same unit as ``catch`` times s m⁻³).
     nBoot : int, optional
         Bootstrap samples.
+    level : float, optional
+        Confidence level [%] of the bootstrap interval.
     seed : int, optional
         Random seed.
 
     Returns
     -------
     dict
-        ``k`` [m³ s⁻¹], ``k16``, ``k84`` (68 % bootstrap range), ``r2``,
-        ``ratio`` (catch / prediction per period).
+        ``k`` [m³ s⁻¹], ``kLo``, ``kHi`` (percentile bootstrap interval at
+        ``level``), ``r2``, ``ratio`` (catch / prediction per period).
     """
     M = np.asarray(catch, float)
     X = np.asarray(integral, float)
@@ -522,9 +524,9 @@ def trapRate(catch, integral, nBoot=2000, seed=0):
     for _ in range(nBoot):
         i = rng.integers(0, len(M), len(M))
         boot.append((M[i] * X[i]).sum() / (X[i] * X[i]).sum())
-    k16, k84 = np.percentile(boot, [16, 84])
+    kLo, kHi = np.percentile(boot, [(100 - level) / 2, (100 + level) / 2])
     r2 = 1 - ((M - k * X) ** 2).sum() / ((M - M.mean()) ** 2).sum()
-    return {"k": k, "k16": k16, "k84": k84, "r2": r2, "ratio": M / (k * X)}
+    return {"k": k, "kLo": kLo, "kHi": kHi, "r2": r2, "ratio": M / (k * X)}
 
 
 def skippedFrameShare(config, intervals):
@@ -1152,6 +1154,36 @@ def medianBelowControl(values, control, nResample, seed=0):
     rng = np.random.default_rng(seed)
     meds = np.median(rng.choice(control, (nResample, len(values))), axis=1)
     return float((meds <= np.median(values)).mean())
+
+
+def medianRatioInterval(values, control, nResample, level=95, seed=0):
+    """
+    Ratio of the median of ``values`` to that of ``control`` with a bootstrap interval.
+
+    Events and controls are resampled independently (with replacement).
+
+    Parameters
+    ----------
+    values, control : array-like
+        Per-event values of the events and of the controls.
+    nResample : int
+        Number of resamples.
+    level : float, optional
+        Confidence level [%] of the percentile interval.
+    seed : int, optional
+        Random seed.
+
+    Returns
+    -------
+    tuple of float
+        Ratio of the medians, lower and upper end of the interval.
+    """
+    values, control = np.asarray(values, float), np.asarray(control, float)
+    rng = np.random.default_rng(seed)
+    v = np.median(rng.choice(values, (nResample, len(values))), axis=1)
+    c = np.median(rng.choice(control, (nResample, len(control))), axis=1)
+    lo, hi = np.percentile(v / c, [(100 - level) / 2, (100 + level) / 2])
+    return float(np.median(values) / np.median(control)), float(lo), float(hi)
 
 
 def dailyCoverage(intervals):

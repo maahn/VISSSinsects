@@ -190,6 +190,13 @@ insects:
         # start of the baseline to the end of lagsMin; resamples for the p value of the median
         controlMaxShiftDays: 10
         controlNResample: 5000
+        # sensitivity of the per-event ratio (rain_composite.py): each variant replaces the window after the onset
+        # or the baseline [min]. early: the window includes the onset; long: one more hour; earlyBaseline: the
+        # baseline ends 30 min before the onset, in case insects react before the weather station records rain
+        sensitivity:
+          early: {afterLagsMin: [0, 120]}
+          long: {afterLagsMin: [20, 180]}
+          earlyBaseline: {baselineLagsMin: [-90, -30]}
         # check of the insects seen in heavy rain: intervals with at least this gauge rain [mm per 10 min]
         heavyCheckMinMm: 0.2
       malaise:

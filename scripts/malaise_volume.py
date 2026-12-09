@@ -56,7 +56,7 @@ def main():
         r = analysis.trapRate(Mo, integral, cfg.trapNBoot)
         print(
             f"{name}: k = {r['k'] * 3600:.0f} m3/h "
-            f"(68 %: {r['k16'] * 3600:.0f}-{r['k84'] * 3600:.0f}), R2 = {r['r2']:.2f}"
+            f"(95 %: {r['kLo'] * 3600:.0f}-{r['kHi'] * 3600:.0f}), R2 = {r['r2']:.2f}"
         )
     rng = np.random.default_rng(0)
     ratio = []

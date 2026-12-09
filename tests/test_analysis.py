@@ -424,7 +424,7 @@ def test_trap_rate():
     r = analysis.trapRate(5 * X, X, nBoot=50)
     assert r["k"] == pytest.approx(5)
     assert r["r2"] == pytest.approx(1)
-    assert r["k16"] == pytest.approx(5) and r["k84"] == pytest.approx(5)
+    assert r["kLo"] == pytest.approx(5) and r["kHi"] == pytest.approx(5)
     assert np.allclose(r["ratio"], 1)
 
 
@@ -467,3 +467,15 @@ def test_fewPairsShare():
     share = analysis.fewPairsShare(ins, iv, _focusConfig(), when="day")
     assert share["insects"] == pytest.approx(0.5)
     assert share["frames"] == pytest.approx(2 / 16)
+
+
+def test_medianRatioInterval():
+    rng = np.random.default_rng(1)
+    control = rng.lognormal(0, 0.5, 200)
+    values = control[:40] / 3
+    ratio, lo, hi = analysis.medianRatioInterval(values, control, 2000)
+    assert ratio == pytest.approx(np.median(values) / np.median(control))
+    assert lo < ratio < hi
+    assert hi < 1
+    same = analysis.medianRatioInterval(np.ones(5), np.ones(5), 100)
+    assert same == pytest.approx((1, 1, 1))

@@ -111,7 +111,72 @@ def binnedMean(binned, cls):
     return g["relative"].mean(), g["relative"].sem(), g["relative"].count(), g
 
 
-def composite(ax, events, classes, counts, intervals, cfg, lags, baseline, prefix):
+def relativeRates(events, counts, intervals, cfg, baselineLagsMin, windowMin):
+    """
+    Rates relative to the pre-onset baseline of the rain events and of their controls.
+
+    The dry control onsets (`analysis.controlOnsets`) lie at the same time of day on
+    other days and are dry over ``windowMin``, the lags [min] of the composite.
+    """
+    lags = np.arange(windowMin[0], windowMin[1] + 1, 10)
+    baseline = list(np.arange(baselineLagsMin[0], baselineLagsMin[1] + 1, 10))
+
+    def relative(ev):
+        comp = analysis.rainComposite(counts, intervals, ev, lags)
+        return analysis.relativeToBaseline(
+            comp, "n", baseline, cfg.minBaselineIntervals
+        )
+
+    ctrlEvents = analysis.controlOnsets(
+        events, intervals, cfg.controlMaxShiftDays, windowMin
+    )
+    return relative(events), relative(ctrlEvents)
+
+
+def sensitivityMacros(events, classes, counts, intervals, cfg, level, prefix):
+    """
+    Per-event ratio after the onset for other windows and baselines.
+
+    Each variant in ``cfg.sensitivity`` replaces the window after the onset
+    (``afterLagsMin``) or the baseline (``baselineLagsMin``); the lags of the
+    composite and the dry period of the controls are extended to cover them.
+    """
+    macros = {}
+    for name, var in cfg.sensitivity.items():
+        after = var.get("afterLagsMin", cfg.afterLagsMin)
+        base = var.get("baselineLagsMin", cfg.baselineLagsMin)
+        window = (min(cfg.lagsMin[0], base[0]), max(cfg.lagsMin[1], after[1]))
+        rel, ctrlRel = relativeRates(events, counts, intervals, cfg, base, window)
+        tag = f"rain{prefix}Sens{name[0].upper()}{name[1:]}"
+        macros[f"{tag}AfterStart"] = common.fmt(after[0])
+        macros[f"{tag}AfterEnd"] = common.fmt(after[1])
+        macros[f"{tag}BaselineStart"] = common.fmt(-base[0])
+        macros[f"{tag}BaselineEnd"] = common.fmt(-base[1])
+        for cls in classes:
+            ev = analysis.windowRatio(rel[rel["class"] == cls], after)
+            ctrl = analysis.windowRatio(ctrlRel[ctrlRel["class"] == cls], after)
+            ratio, lo, hi = analysis.medianRatioInterval(
+                ev, ctrl, cfg.controlNResample, level
+            )
+            p = analysis.medianBelowControl(ev, ctrl, cfg.controlNResample)
+            short = SHORT[cls]
+            macros[f"{tag}{short}Median"] = common.fmt(ev.median(), 2)
+            macros[f"{tag}{short}ControlMedian"] = common.fmt(ctrl.median(), 2)
+            macros[f"{tag}{short}N"] = common.fmt(len(ev))
+            macros[f"{tag}{short}P"] = common.fmtP(p)
+            macros[f"{tag}{short}Ratio"] = common.fmt(ratio, 2)
+            macros[f"{tag}{short}RatioLow"] = common.fmt(lo, 2)
+            macros[f"{tag}{short}RatioHigh"] = common.fmt(hi, 2)
+            print(
+                f"{prefix or 'Day'} {cls} {name} (baseline {base}, after {after}):"
+                f" median {ev.median():.2f} (n = {len(ev)}), control"
+                f" {ctrl.median():.2f}, ratio {ratio:.2f} ({lo:.2f}-{hi:.2f}),"
+                f" p = {p:.4f}"
+            )
+    return macros
+
+
+def composite(ax, events, classes, counts, intervals, cfg, level, prefix):
     """
     Composite of one set of events (day or night) in one panel.
 
@@ -123,21 +188,10 @@ def composite(ax, events, classes, counts, intervals, cfg, lags, baseline, prefi
     Returns the macros (names start with ``rain{prefix}``) and the rates relative to
     the baseline.
     """
-    comp = analysis.rainComposite(counts, intervals, events, lags)
-    rel = analysis.relativeToBaseline(comp, "n", baseline, cfg.minBaselineIntervals)
+    rel, ctrlRel = relativeRates(
+        events, counts, intervals, cfg, cfg.baselineLagsMin, cfg.lagsMin
+    )
     used = events.loc[rel["event"].unique()]
-    # dry control onsets at the same time of day (other days), dry over the whole
-    # period shown
-    window = (cfg.lagsMin[0], cfg.lagsMin[1])
-    ctrlEvents = analysis.controlOnsets(
-        events, intervals, cfg.controlMaxShiftDays, window
-    )
-    ctrlRel = analysis.relativeToBaseline(
-        analysis.rainComposite(counts, intervals, ctrlEvents, lags),
-        "n",
-        baseline,
-        cfg.minBaselineIntervals,
-    )
     binned = analysis.binComposite(rel, cfg.binMin, cfg.minBinIntervals)
     ctrlBinned = analysis.binComposite(ctrlRel, cfg.binMin, cfg.minBinIntervals)
     half = cfg.binMin / 2
@@ -210,11 +264,19 @@ def composite(ax, events, classes, counts, intervals, cfg, lags, baseline, prefi
         )
         p = analysis.medianBelowControl(after, ctrl, cfg.controlNResample)
         macros[f"rain{prefix}After{short}P"] = common.fmtP(p)
+        # median of the events relative to that of the controls, with a bootstrap
+        # interval over events and controls
+        ratio, lo, hi = analysis.medianRatioInterval(
+            after, ctrl, cfg.controlNResample, level
+        )
+        macros[f"rain{prefix}After{short}Ratio"] = common.fmt(ratio, 2)
+        macros[f"rain{prefix}After{short}RatioLow"] = common.fmt(lo, 2)
+        macros[f"rain{prefix}After{short}RatioHigh"] = common.fmt(hi, 2)
         print(
             f"{prefix or 'Day'} {cls}: after/baseline median {after.median():.2f}"
             f" ({(after < 1).sum()}/{len(after)} below 1), control"
             f" {ctrl.median():.2f} ({100 * (ctrl < 1).mean():.0f} % below 1,"
-            f" n = {len(ctrl)}), p = {p:.4f}"
+            f" n = {len(ctrl)}), p = {p:.4f}, ratio {ratio:.2f} ({lo:.2f}-{hi:.2f})"
         )
         # onset interval (10 min): mean and median over events, events above baseline
         zero = sub.loc[sub["lag_min"] == 0, "relative"].dropna()
@@ -242,8 +304,7 @@ def main():
     args = common.parseArgs(__doc__)
     config, insects, intervals = common.loadData(args)
     cfg = config.insects.analysis.figures.rainComposite
-    lags = np.arange(cfg.lagsMin[0], cfg.lagsMin[1] + 1, 10)
-    baseline = list(np.arange(cfg.baselineLagsMin[0], cfg.baselineLagsMin[1] + 1, 10))
+    level = config.insects.analysis.bootstrap.level
 
     events = analysis.rainEvents(intervals, config)
     # day (night) events: the onset interval lies between sunrise and sunset (not);
@@ -269,9 +330,12 @@ def main():
             insects, intervals, config.insects.analysis.sample, when=when
         )
         m, rel, used = composite(
-            axes[k], ev, classes, counts, intervals, cfg, lags, baseline, prefix
+            axes[k], ev, classes, counts, intervals, cfg, level, prefix
         )
         macros.update(m)
+        macros.update(
+            sensitivityMacros(ev, classes, counts, intervals, cfg, level, prefix)
+        )
         macros[f"rainNEvents{'Day' if when == 'day' else 'Night'}"] = common.fmt(
             len(ev)
         )
@@ -315,6 +379,7 @@ def main():
     macros["rainBinMin"] = common.fmt(cfg.binMin)
     macros["rainMinBinIntervals"] = common.fmt(cfg.minBinIntervals)
     macros["rainLagEnd"] = common.fmt(cfg.lagsMin[1])
+    macros["rainLevel"] = common.fmt(level)
     macros.update(heavyRainCheck(insects, intervals, config))
     common.writeMacros(NAME, macros)
 
