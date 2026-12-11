@@ -46,6 +46,13 @@ insects:
     # 54 -> 63 %; 0.8 eats into the bodies (body length within 20 % 52 %). null: no opening.
     # Applied to existing detections with `python -m visssinsects bodywing` (from the stored crops).
     bodyOpening: 0.6
+    # An opening of the wing mask (insect minus body) before the forewing line is searched (bodywing.openWings,
+    # suggested by F. Addison) was tested on 2,194 matched sharp insects of the same days, Dec 2026
+    # (scripts/wing_opening_eval.py; ellipse = fraction of the wing mask thickness, at least 3 px, optional
+    # regrowth of the tips): frames with an FWL 71 -> 82-88 % (legs no longer end the wing contour), median FWL
+    # 2.09 -> 1.72-2.03 mm, but no better agreement of the cameras (rho 0.72 -> 0.62-0.73, within 20 % 61 -> 57-61 %;
+    # best 0.3 with 3 px regrowth: 0.73, 61 %). Example images remove some lines along legs and add others along
+    # the remaining legs and antennae. Not used: the camera agreement cannot show whether it is more correct.
     # final erosion of the merged contours [width, height] px (ellipse). The original code used 8x12, which cut
     # off legs and wings, lost many thin sharp insects completely and shrank the bounding boxes so that the crops
     # cut through the insects (20 Aug 21:40: median Dmax 53/80/91 px for 8x12/3x3/none, crops with dark edges

@@ -17,10 +17,18 @@ import xarray as xr
 from joblib import Parallel, delayed
 from VISSSlib import tools
 
-from visssinsects import bodywing, config as cfgModule, level3, paths, quicklooks
+from visssinsects import (
+    bodywing,
+    config as cfgModule,
+    detection,
+    level3,
+    paths,
+    quicklooks,
+)
 
-# opening sizes (fraction of the thickness of the dark mask); 0: no opening
-VARIANTS = [0, 0.4, 0.6, 0.8]
+# opening sizes (fraction of the thickness of the dark mask); keyword arguments of
+# bodywing.bodyWingFeatures per variant
+VARIANTS = {v: {"bodyOpening": v or None} for v in (0, 0.4, 0.6, 0.8)}
 
 
 def trackFrames(config, role, day):
@@ -45,7 +53,7 @@ def trackFrames(config, role, day):
     return pd.concat(rows, ignore_index=True)
 
 
-def evaluateDay(configFile, day):
+def evaluateDay(configFile, day, variants=VARIANTS):
     config = cfgModule.readSettings(configFile)
     slope = config.calibration.slope
     mmPerPx = 1e-3 / slope
@@ -65,7 +73,7 @@ def evaluateDay(configFile, day):
         for role in ("leader", "follower"):
             ids = str(insect[f"{role}_track"]).split(";")
             det = frames[role][frames[role]["track_global"].isin(ids)]
-            values = {(v, k): [] for v in VARIANTS for k in ("FWL", "body_length")}
+            values = {(v, k): [] for v in variants for k in ("FWL", "body_length")}
             for _, d in det.iterrows():
                 if d["archive"] not in archives:
                     archives[d["archive"]] = tools.imageZipFile(d["archive"], mode="r")
@@ -74,10 +82,10 @@ def evaluateDay(configFile, day):
                 crop = img.copy()
                 crop[mask == 0] = 255
                 dmax = d["Dmax"] * mmPerPx
-                for v in VARIANTS:
-                    f = bodywing.bodyWingFeatures(
-                        crop, mask, None, slope, bodyOpening=v or None
-                    )
+                for v, kwargs in variants.items():
+                    # variants without bodyOpening use that of the settings
+                    kwargs = {"bodyOpening": detection.bodyOpening(config), **kwargs}
+                    f = bodywing.bodyWingFeatures(crop, mask, None, slope, **kwargs)
                     fwl, bl = f["FWL"], f["body_length"]
                     if np.isfinite(fwl) and 0 < fwl <= dmax and fwl < s3.maxFWL:
                         values[(v, "FWL")].append(fwl)
@@ -91,9 +99,9 @@ def evaluateDay(configFile, day):
     return pd.DataFrame(rows)
 
 
-def summary(df):
+def summary(df, variants=VARIANTS):
     out = {}
-    for v in VARIANTS:
+    for v in variants:
         for k in ("FWL", "body_length"):
             L, F = df[f"leader_{k}_{v}"], df[f"follower_{k}_{v}"]
             both = np.isfinite(L) & np.isfinite(F)
@@ -112,16 +120,16 @@ def summary(df):
     return pd.DataFrame(out).T
 
 
-def main():
+def main(variants=VARIANTS):
     configFile, out, days = sys.argv[1], sys.argv[2], sys.argv[3:]
     parts = Parallel(n_jobs=len(days))(
-        delayed(evaluateDay)(configFile, d) for d in days
+        delayed(evaluateDay)(configFile, d, variants) for d in days
     )
     df = pd.concat(parts, ignore_index=True)
     df.to_parquet(out)
     print(f"{len(df)} matched sharp insects on {len(days)} days")
     pd.set_option("display.width", 200)
-    print(summary(df).round(3).to_string())
+    print(summary(df, variants).round(3).to_string())
 
 
 if __name__ == "__main__":

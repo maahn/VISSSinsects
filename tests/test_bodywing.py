@@ -265,3 +265,22 @@ def test_open_body_mask_filling_crop():
     out = bodywing.openBody(mask, 0.6)
     assert out.shape == mask.shape
     assert out.any()
+
+
+def test_openWings_removes_legs_keeps_wing():
+    mask = np.zeros((60, 60), np.uint8)
+    mask[10:40, 10:40] = 255  # wing, 30 px wide
+    mask[45:47, 5:55] = 255  # leg, 2 px wide
+    opened = bodywing.openWings(mask, 0.2, minPx=3)
+    assert opened[45:47].max() == 0
+    assert opened[15:35, 15:35].min() == 255
+    # regrowth restores corners within the original mask only
+    rounded = bodywing.openWings(mask, 0.3, minPx=3)
+    regrown = bodywing.openWings(mask, 0.3, minPx=3, regrowPx=3)
+    assert rounded[10, 10] == 0 and regrown[10, 10] == 255
+    assert not np.any((regrown > 0) & (mask == 0))
+    # a thin rim alone disappears with minPx, stays without
+    rim = np.zeros((40, 40), np.uint8)
+    rim[10:30, 10:12] = 255
+    assert bodywing.openWings(rim, 0.2, minPx=3).max() == 0
+    assert np.array_equal(bodywing.openWings(rim, 0.2), rim)

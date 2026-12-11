@@ -67,7 +67,13 @@ class _WingGeometry:
 
 
 def bodyWingFeatures(
-    particleBoxCropped, particleBoxMask, cnt, slope, lineCheck=None, bodyOpening=None
+    particleBoxCropped,
+    particleBoxMask,
+    cnt,
+    slope,
+    lineCheck=None,
+    bodyOpening=None,
+    wingOpening=None,
 ):
     """
     Estimate body and wing properties of an insect.
@@ -91,6 +97,10 @@ def bodyWingFeatures(
         this fraction of the thickness of the mask (diameter of its largest inscribed
         circle). It removes structures that are much thinner than the body (wing veins,
         legs, antennae) and cuts dark wings from the body. None: no opening.
+    wingOpening : dict, optional
+        Opening of the wing mask (insect minus body) before the forewing line is
+        searched, see `openWings` (keys ``fraction``, ``minPx``, ``regrowPx``). None:
+        the wing mask is used as it is.
 
     Returns
     -------
@@ -103,7 +113,12 @@ def bodyWingFeatures(
     # cannot be fitted) give NaN. Anything else is a bug and is raised.
     try:
         return _bodyWingFeatures(
-            particleBoxCropped, particleBoxMask, slope, lineCheck, bodyOpening
+            particleBoxCropped,
+            particleBoxMask,
+            slope,
+            lineCheck,
+            bodyOpening,
+            wingOpening,
         )
     except cv2.error:
         return _nanFeatures()
@@ -114,7 +129,12 @@ def _nanFeatures():
 
 
 def bodyWingGeometry(
-    particleBoxCropped, particleBoxMask, slope, lineCheck=None, bodyOpening=None
+    particleBoxCropped,
+    particleBoxMask,
+    slope,
+    lineCheck=None,
+    bodyOpening=None,
+    wingOpening=None,
 ):
     """
     Body/wing split of one detection with the shapes needed to draw it.
@@ -130,6 +150,8 @@ def bodyWingGeometry(
     lineCheck : dict, optional
         See `checkFWLLine`.
     bodyOpening : float, optional
+        See `bodyWingFeatures`.
+    wingOpening : dict, optional
         See `bodyWingFeatures`.
 
     Returns
@@ -169,6 +191,8 @@ def bodyWingGeometry(
     bodyMask = np.zeros_like(particleBoxCropped)
     cv2.drawContours(bodyMask, [bodyContour], -1, 255, thickness=cv2.FILLED)
     wingMask = cv2.subtract(particleBoxMask, bodyMask)
+    if wingOpening:
+        wingMask = openWings(wingMask, **wingOpening)
     wingContours, _ = cv2.findContours(
         wingMask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )
@@ -238,12 +262,65 @@ def openBody(bodyMask, fraction):
 
 
 def _bodyWingFeatures(
-    particleBoxCropped, particleBoxMask, slope, lineCheck=None, bodyOpening=None
+    particleBoxCropped,
+    particleBoxMask,
+    slope,
+    lineCheck=None,
+    bodyOpening=None,
+    wingOpening=None,
 ):
     geometry = bodyWingGeometry(
-        particleBoxCropped, particleBoxMask, slope, lineCheck, bodyOpening
+        particleBoxCropped,
+        particleBoxMask,
+        slope,
+        lineCheck,
+        bodyOpening,
+        wingOpening,
     )
     return _nanFeatures() if geometry is None else geometry["features"]
+
+
+def openWings(wingMask, fraction, minPx=0, regrowPx=0):
+    """
+    Remove legs, antennae and the rim around the body from the wing mask.
+
+    The wing mask (insect minus body) is opened with an ellipse whose diameter is
+    ``fraction`` of its thickness (diameter of its largest inscribed circle), but at
+    least ``minPx``: structures thinner than the ellipse disappear, wide wings stay.
+    Without ``minPx`` a mask that is only the thin rim around the body would give a
+    tiny ellipse and stay unchanged. Opening rounds off the wing tips, to which the
+    forewing line is measured; ``regrowPx`` dilates the opened mask by that many
+    pixels within the original wing mask to restore them.
+
+    Parameters
+    ----------
+    wingMask : numpy.ndarray
+        Insect mask minus body (uint8, 255 inside).
+    fraction : float
+        Diameter of the ellipse as fraction of the thickness of the mask.
+    minPx : int, optional
+        Smallest diameter of the ellipse [px].
+    regrowPx : int, optional
+        Dilation of the opened mask within ``wingMask`` [px]; 0: none.
+
+    Returns
+    -------
+    numpy.ndarray
+        Opened wing mask; unchanged if the ellipse would be smaller than 2 pixels.
+    """
+    inside = np.pad((wingMask > 0).astype(np.uint8), 1)
+    dist = cv2.distanceTransform(inside, cv2.DIST_L2, 5)
+    size = max(int(round(fraction * 2 * dist.max())), int(minPx))
+    if size < 2:
+        return wingMask
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    opened = cv2.morphologyEx(wingMask, cv2.MORPH_OPEN, kernel)
+    if regrowPx > 0:
+        grow = cv2.getStructuringElement(
+            cv2.MORPH_ELLIPSE, (2 * int(regrowPx) + 1, 2 * int(regrowPx) + 1)
+        )
+        opened = cv2.bitwise_and(cv2.dilate(opened, grow), wingMask)
+    return opened
 
 
 def _bodyThreshold(image):
