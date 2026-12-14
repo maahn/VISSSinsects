@@ -581,7 +581,8 @@ def trackFile(fname, config, role, skipExisting=True):
     Returns
     -------
     str or None
-        Name of the level2track file, None if there were no detections.
+        Name of the level2track file, None if there were no detections (an existing
+        file of an earlier run is then deleted).
     """
     stamp = os.path.basename(fname).split("_")[-1][: -len(".nc")]
     outName = paths.levelFile(config, "level2track", config[role], stamp)
@@ -590,10 +591,12 @@ def trackFile(fname, config, role, skipExisting=True):
     with xr.open_dataset(fname) as ds:
         dat = ds.load()
     if dat.sizes.get("pid", 0) == 0:
+        paths.removeStale([outName])
         return None
     round_ = isRound(dat, config)
     dat = dat.isel(pid=~round_)
     if dat.sizes["pid"] == 0:
+        paths.removeStale([outName])
         return None
     out = trackDataset(dat, config, role, stamp)
     out.attrs["n_round_removed"] = int(round_.sum())

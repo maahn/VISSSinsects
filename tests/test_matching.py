@@ -198,3 +198,13 @@ def test_match_file_one_camera_only(config, tmp_path):
         assert ds.sizes["insect"] == 1
         assert ds["insect_follower_track"].values[0] == -1
         assert ds["insect_leader_track"].values[0] == 0
+
+
+def test_match_file_without_tracks_removes_old_output(config, tmp_path):
+    config["pathOut"] = str(tmp_path / "{level}")
+    interval = pd.Timestamp("2024-06-16 12:00:00")
+    old = matching.paths.levelFile(config, "level2match", "both", interval)
+    os.makedirs(os.path.dirname(old), exist_ok=True)
+    open(old, "w").close()
+    assert matching.matchFile(None, None, interval, config, skipExisting=False) is None
+    assert not os.path.exists(old)

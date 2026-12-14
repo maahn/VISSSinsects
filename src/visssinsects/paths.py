@@ -17,6 +17,38 @@ _reStamp = re.compile(r"_(?P<stamp>\d{8}(?:-\d{6})?)\.nc(?P<suffix>.*)$")
 _STATUS = {"": "ok", ".nodata": "nodata", ".broken.txt": "broken"}
 
 
+def stampOf(fname):
+    """Time stamp (YYYYMMDD-HHMMSS or YYYYMMDD) in a product file name, None if absent."""
+    match = _reStamp.search(os.path.basename(fname))
+    return None if match is None else match.group("stamp")
+
+
+def removeStale(fnames):
+    """
+    Delete outputs of an earlier run that the current inputs no longer produce.
+
+    A product is only written if there is something to write (e.g. a track file needs
+    detections). Without removal, an output of an earlier run with other settings
+    would survive and be read by the following levels.
+
+    Parameters
+    ----------
+    fnames : iterable of str
+        Files to delete; missing ones are ignored.
+
+    Returns
+    -------
+    list of str
+        Deleted files.
+    """
+    removed = []
+    for fname in fnames:
+        if os.path.isfile(fname):
+            os.remove(fname)
+            removed.append(fname)
+    return removed
+
+
 def levelDir(config, level, day):
     """
     Directory of a product for one day.

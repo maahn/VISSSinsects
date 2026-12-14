@@ -412,7 +412,8 @@ def matchFile(
     Returns
     -------
     str or None
-        Name of the level2match file, None if there are no tracks at all.
+        Name of the level2match file, None if there are no tracks at all (an
+        existing file of an earlier run is then deleted).
     """
     outName = paths.levelFile(config, "level2match", "both", interval)
     if skipExisting and os.path.isfile(outName):
@@ -432,6 +433,7 @@ def matchFile(
         for role, dat in data.items()
     }
     if len(tracks["leader"]) + len(tracks["follower"]) == 0:
+        paths.removeStale([outName])
         return None
 
     pairs = pd.DataFrame(

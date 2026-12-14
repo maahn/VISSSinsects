@@ -212,10 +212,18 @@ def runTrack(config, configFile, outdir, case, jobs, force):
         delayed(_trackOne)(configFile, outdir, fname, role, force)
         for fname, role in jobList
     )
+    # track files of videos that no longer have detections (e.g. now .nodata)
+    detected = {paths.stampOf(fname) for fname, _ in jobList}
     for role, camera in _cameras(config).items():
         tab = paths.listIntervalFiles(
             config, "level2track", camera, case, byInterval=True
         )
+        stale = paths.removeStale(
+            f for f in tab["fname"] if paths.stampOf(f) not in detected
+        )
+        if stale:
+            print(f"{case}: {role}: removed {len(stale)} track files of an earlier run")
+        tab = tab[~tab["fname"].isin(stale)]
         nLinks = tracking.stitchFiles(tab["fname"].tolist(), config, role)
         print(f"{case}: {role}: {nLinks} tracks continue over file boundaries")
 
@@ -264,6 +272,11 @@ def runMatch(config, configFile, outdir, case, jobs, force):
         )
         for i in both
     )
+    # match files of intervals that no longer have tracks in either camera
+    old = paths.listIntervalFiles(config, "level2match", "both", case, byInterval=True)
+    stale = paths.removeStale(old["fname"][~old["interval"].isin(intervals)])
+    if stale:
+        print(f"{case}: removed {len(stale)} match files of an earlier run")
     offsets = pd.Series([np.nan if e is None else e for e in estimates], index=both)
     fallback = matching.fallbackOffsets(offsets, config).reindex(intervals)
     Parallel(n_jobs=jobs)(

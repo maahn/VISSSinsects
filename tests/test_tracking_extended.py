@@ -334,3 +334,18 @@ def test_stitch_files_rejects_far_positions_and_long_gaps(config, tmp_path):
     assert tracking.stitchFiles(fnames, config, "follower") == 0
     with xr.open_dataset(fnames[1]) as ds:
         assert ds["track_global"].values.tolist() == ["20240616-121000_follower_0"]
+
+
+def test_track_file_without_detections_removes_old_output(config, tmp_path):
+    """An empty new detection must not leave the track file of an earlier run."""
+    from visssinsects import paths
+
+    config["pathOut"] = str(tmp_path / "{level}")
+    stamp = "20240616-120000"
+    detect = tmp_path / f"level1detect_V1.2_x_leader_{stamp}.nc"
+    xr.Dataset(coords={"pid": np.array([], dtype=int)}).to_netcdf(detect)
+    old = paths.levelFile(config, "level2track", config["leader"], stamp)
+    os.makedirs(os.path.dirname(old), exist_ok=True)
+    open(old, "w").close()
+    assert tracking.trackFile(str(detect), config, "leader", skipExisting=False) is None
+    assert not os.path.exists(old)

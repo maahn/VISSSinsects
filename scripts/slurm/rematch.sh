@@ -1,11 +1,13 @@
 #!/bin/bash
 # Redo the camera alignment, matching and level 3 for the whole season (all days on one
-# node), e.g. after a change of the matching or level 3 code. Detection and tracking are
-# not touched. The alignment of all days is estimated first (in parallel), because the
+# node), e.g. after a change of the matching or level 3 code. Detection is not touched,
+# tracking only with TRACK=yes. The alignment of all days is estimated first (in parallel), because the
 # settings read by the matching include all daily estimates.
 #
 #   sbatch scripts/slurm/rematch.sh
 #   sbatch --export=ALL,ROTATION=no scripts/slurm/rematch.sh   # keep the alignment
+#   sbatch --export=ALL,TRACK=yes scripts/slurm/rematch.sh     # redo the tracking first (~25 s per
+#       day), e.g. to remove track files of an earlier run whose videos now have no detections
 #
 #SBATCH --job-name=insects-rematch
 #SBATCH --partition=pq2
@@ -27,6 +29,12 @@ PYTHON=/projekt4/ag_maahn/mmaahn/miniforge/envs/py313/bin/python
 echo "visssinsects $(git -C $REPO rev-parse --short HEAD)"
 
 cd $REPO
+if [ "${TRACK:-no}" = "yes" ]; then
+    echo "$(date -u) track"
+    for ((i = 0; i < NDAYS; i++)); do date -u -d "$START + $i days" +%Y%m%d; done \
+        | xargs -P $JOBS -I{} sh -c "$PYTHON -m visssinsects track $SETTINGS {} --force > /dev/null 2>&1 \
+            || echo FAILED track {}"
+fi
 if [ "${ROTATION:-yes}" != "no" ]; then
     echo "$(date -u) rotation"
     for ((i = 0; i < NDAYS; i++)); do date -u -d "$START + $i days" +%Y%m%d; done \
