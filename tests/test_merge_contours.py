@@ -38,3 +38,26 @@ def test_one_contour_absorbing_several_keeps_all_points():
 
 def test_empty_list():
     assert _mergeCloseContours([], 10) == []
+
+
+def test_final_opening_keeps_extent_erosion_shrinks():
+    import cv2
+    from addict import Dict
+
+    from visssinsects.detection import _finalMorphology
+
+    mask = np.zeros((40, 60), np.uint8)
+    cv2.ellipse(mask, (30, 20), (20, 8), 0, 0, 360, 255, -1)
+    cv2.line(mask, (30, 20), (30, 39), 255, 1)  # leg, 1-2 px wide
+    extent = {}
+    for op in ("erode", "open"):
+        cfg = Dict(
+            {"insects": {"detection": {"erodeKernel": [3, 3], "finalOperation": op}}}
+        )
+        res = cv2.morphologyEx(mask, *_finalMorphology(cfg))
+        cols = np.flatnonzero(res.any(0))
+        extent[op] = cols[-1] - cols[0] + 1
+        assert not res[35:, 30].any()  # leg removed
+    full = np.flatnonzero(mask.any(0))
+    assert extent["open"] == full[-1] - full[0] + 1
+    assert extent["erode"] == extent["open"] - 2

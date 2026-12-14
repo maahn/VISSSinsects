@@ -67,6 +67,16 @@ insects:
     # break off as separate pieces: 25 of 100 sharp crops cut through a dark part (manual FWL check, Dec 2026;
     # rerun of 2 detections with the full-frame masks), so FWL and Dmax are ~1-2 px (0.06-0.12 mm) too small.
     erodeKernel: [3, 3]
+    # final step with erodeKernel (detection._finalMorphology): erode (the original) or open (erosion followed by
+    # dilation). The opening removes legs thinner than the kernel like the erosion, but the remaining parts keep their
+    # full extent, so that the crop no longer ends inside dark wings (Dec 2026, see erodeKernel).
+    finalOperation: open
+    # opening [px, ellipse diameter] before the leg-free length of every detection (bodywing.legFreeLength): removes
+    # legs and antennae (2-3 px wide), keeps body and wings. Chosen with a blind manual check of 32 insects in 3-4
+    # frames each (scripts/insect_size_sample.py, Dec 2026): median leg-free length over the frames against the
+    # largest manual FWL of the insect, opening 3/4/5/6 px: rho 0.53/0.61/0.65/0.63, within 20 % (after the median
+    # ratio) 75/84/88/81 %. null: not computed.
+    legOpeningPx: 5
     # geometric check of the forewing line (visssinsects.bodywing.checkFWLLine). The wing mask (insect mask minus
     # body) also holds legs, antennae and the blurred margin of the body; on 369 sharp detections of 3 days 75 % of
     # the legacy FWL lines failed at least one criterion: lines along legs/antennae are 1-2 px wide at the tip, lines
@@ -382,3 +392,19 @@ insects:
     minBlur: 100
     # Mazon et al. 2020: ln(W[mg]) = slope * ln(FWL[mm]) + intercept
     biomass: {slope: 1.89329, intercept: -2.40998}
+    # source of FWL (and so of biomass_mg): split = body/wing split (FWL_split, lengthQuantile of the frames) or
+    # legfree = median leg-free length of the frames / legFree.toFWL. Blind manual check (Dec 2026): per frame the
+    # split FWL hardly follows the forewing (100 frames: rho 0.05, within 20 % 26 %; the line mostly runs along legs
+    # or the abdomen), per insect (32 insects, largest manual FWL of 3-4 frames) rho 0.19, within 20 % 53 %, against
+    # rho 0.65, 88 % for the median leg-free length (the longest leg-free length is 2.08 FWL, i.e. spread wings, but
+    # depends on single frames: rho 0.40). FWL_split is kept for comparison.
+    fwlSource: legfree
+    legFree:
+      # frames with Dmax below this fraction of the median Dmax of the insect are fragments (5.5 % of the frames)
+      fragmentFraction: 0.5
+      # leg-free length below this fraction of Dmax: a piece of leg tracked with the insect (0.4 % of the frames;
+      # all 4 frames marked "incomplete" in the manual check)
+      legPieceFraction: 0.35
+      # median leg-free length / FWL of the 32 insects of the manual check (median ratio; within 20 % for 88 %).
+      # Measured on crops made with the final erosion (finalOperation erode); to be recalibrated on the new detections.
+      toFWL: 1.58

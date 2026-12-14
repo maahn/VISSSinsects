@@ -15,6 +15,9 @@ def config():
     cfg = readSettings(os.path.join(REPO_ROOT, "config", "auwald_insects.yaml"))
     # the tests below check the maximum; quantiles are tested separately
     cfg.insects.level3.lengthQuantile = 1.0
+    # the tests below check the FWL of the body/wing split; leg-free FWL is tested
+    # separately
+    cfg.insects.level3.fwlSource = "split"
     return cfg
 
 
@@ -116,3 +119,34 @@ def test_features_length_quantile(config):
     assert feat["FWL"] == pytest.approx(2.5)
     assert feat["n_FWL"] == 4
     assert level3.insectFeatures([det], [4], config)["FWL"] == 10.0
+
+
+@pytest.fixture
+def legfreeConfig(config):
+    config.insects.level3.fwlSource = "legfree"
+    yield config
+    config.insects.level3.fwlSource = "split"
+
+
+def test_legfree_fwl_median_without_fragments_and_leg_pieces(legfreeConfig):
+    cfg = legfreeConfig
+    mmPerPx = 1e-3 / cfg.calibration.slope
+    Dmax = np.array([60.0, 60.0, 60.0, 60.0, 20.0, 60.0])  # px; 20 px: fragment
+    legFree = np.array([2.0, 2.2, 2.4, np.nan, 1.0, 0.5])  # mm; 0.5 mm: leg piece
+    det = detections([np.nan] * 6, [np.nan] * 6, Dmax=60.0)
+    det["Dmax"] = (("pid",), Dmax)
+    det["length_legfree"] = (("pid",), legFree)
+    assert 0.5 < cfg.insects.level3.legFree.legPieceFraction * 60 * mmPerPx
+    feat = level3.insectFeatures([det], [6], cfg)
+    assert feat["length_legfree"] == pytest.approx(2.2)
+    assert feat["n_legfree"] == 3 and feat["n_FWL"] == 3
+    assert feat["FWL"] == pytest.approx(2.2 / cfg.insects.level3.legFree.toFWL)
+    assert feat["biomass_mg"] == pytest.approx(level3.biomass(feat["FWL"], cfg))
+    assert np.isnan(feat["FWL_split"]) and feat["n_FWL_split"] == 0
+
+
+def test_legfree_missing_variable_gives_nan(legfreeConfig):
+    cfg = legfreeConfig
+    feat = level3.insectFeatures([detections([2.0, 3.0], [1.0, 1.0])], [2], cfg)
+    assert np.isnan(feat["FWL"]) and np.isnan(feat["biomass_mg"])
+    assert feat["FWL_split"] == 3.0

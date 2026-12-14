@@ -647,3 +647,65 @@ def _isLineInMask(tip, vertex, mask, threshold=0.7):
     if linePixels == 0:  # line completely outside of the image
         return False
     return (lineInMask / linePixels) >= threshold
+
+
+def feretLength(mask):
+    """
+    Longest extent (maximum Feret diameter) of the largest component of a mask.
+
+    Parameters
+    ----------
+    mask : numpy.ndarray
+        Mask, non-zero inside.
+
+    Returns
+    -------
+    float
+        Largest distance between two pixels of the component plus one pixel [px]; NaN
+        for an empty mask.
+    """
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(
+        (mask > 0).astype(np.uint8), connectivity=8
+    )
+    if n < 2:
+        return np.nan
+    largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    points = np.argwhere(labels == largest)[:, ::-1].astype(np.float32)
+    hull = cv2.convexHull(points).reshape(-1, 2)
+    if len(hull) < 2:
+        return 1.0
+    return float(np.sqrt(((hull[:, None] - hull[None]) ** 2).sum(-1)).max() + 1)
+
+
+def legFreeLength(particleBoxMask, openingPx, slope):
+    """
+    Longest extent of an insect without legs and antennae.
+
+    The mask is opened with an ellipse of ``openingPx`` diameter, which removes legs and
+    antennae (2-3 px wide) but keeps body and wings, and the maximum Feret diameter of the
+    largest remaining component is measured (`feretLength`). Over the frames of a track
+    the wings are seen spread and folded; the median of this length is a measure of the
+    size of the insect that does not depend on the body/wing split (see
+    ``config.insects.level3.legFreeToFWL``).
+
+    Parameters
+    ----------
+    particleBoxMask : numpy.ndarray
+        Particle mask (non-zero inside).
+    openingPx : int
+        Diameter of the opening ellipse [px].
+    slope : float
+        Calibration slope in pixel per micrometre.
+
+    Returns
+    -------
+    float
+        Length [mm]; NaN if nothing is left after the opening.
+    """
+    mask = (particleBoxMask > 0).astype(np.uint8)
+    if openingPx and openingPx > 1:
+        kernel = cv2.getStructuringElement(
+            cv2.MORPH_ELLIPSE, (int(openingPx), int(openingPx))
+        )
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+    return feretLength(mask) / slope * 1e-3

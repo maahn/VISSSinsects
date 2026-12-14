@@ -284,3 +284,22 @@ def test_openWings_removes_legs_keeps_wing():
     rim[10:30, 10:12] = 255
     assert bodywing.openWings(rim, 0.2, minPx=3).max() == 0
     assert np.array_equal(bodywing.openWings(rim, 0.2), rim)
+
+
+def test_feret_length_of_a_bar():
+    mask = np.zeros((20, 40), np.uint8)
+    mask[8:12, 5:35] = 255
+    assert bodywing.feretLength(mask) == pytest.approx(np.hypot(29, 3) + 1)
+    assert np.isnan(bodywing.feretLength(np.zeros((5, 5), np.uint8)))
+
+
+def test_leg_free_length_ignores_legs():
+    # body + spread wings 30 px long, thin legs reaching 60 px
+    mask = np.zeros((80, 80), np.uint8)
+    cv2.ellipse(mask, (40, 40), (15, 5), 0, 0, 360, 255, -1)
+    cv2.line(mask, (40, 40), (40, 79), 255, 2)
+    cv2.line(mask, (40, 40), (5, 75), 255, 2)
+    withLegs = bodywing.feretLength(mask)
+    legFree = bodywing.legFreeLength(mask, 5, SLOPE) / MM_PER_PIXEL
+    assert withLegs > 50
+    assert 28 <= legFree <= 33

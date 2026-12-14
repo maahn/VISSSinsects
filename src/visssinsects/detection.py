@@ -41,23 +41,44 @@ import VISSSlib.detection
 from scipy.spatial.distance import cdist
 from VISSSlib.detection import detectedParticles, singleParticle
 
-from .bodywing import FEATURE_NAMES, bodyWingFeatures
+from .bodywing import FEATURE_NAMES, bodyWingFeatures, legFreeLength
+
+# features of every detection: body/wing split and leg-free length
+DETECTION_FEATURES = FEATURE_NAMES + ("length_legfree",)
 
 # structuring elements of the contour step
 _KERNEL_OPEN = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2, 2))
 _KERNEL_ERODE_DEFAULT = (8, 12)
+_FINAL_OPERATIONS = {"erode": cv2.MORPH_ERODE, "open": cv2.MORPH_OPEN}
 
 
-def _erodeKernel(config):
-    """Final erosion kernel (``insects.detection.erodeKernel`` [width, height], None: no erosion)."""
-    size = (
-        config.get("insects", {})
-        .get("detection", {})
-        .get("erodeKernel", _KERNEL_ERODE_DEFAULT)
-    )
+def _finalMorphology(config):
+    """
+    Final morphological step of the contour step.
+
+    ``insects.detection.erodeKernel`` [width, height] (None: no final step) and
+    ``insects.detection.finalOperation``: ``erode`` (the original, which shrinks every
+    particle by the kernel radius, so that the crop ends inside the insect) or ``open``
+    (erosion followed by dilation: thin structures such as legs are removed in the same
+    way, but the remaining parts keep their full extent).
+
+    Returns
+    -------
+    tuple or None
+        (OpenCV operation, kernel), None without final step.
+    """
+    settings = config.get("insects", {}).get("detection", {})
+    size = settings.get("erodeKernel", _KERNEL_ERODE_DEFAULT)
     if size is None or min(size) <= 1:
         return None
-    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, tuple(int(v) for v in size))
+    operation = _FINAL_OPERATIONS[settings.get("finalOperation", "erode")]
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, tuple(int(v) for v in size))
+    return operation, kernel
+
+
+def legOpeningPx(config):
+    """Opening for the leg-free length (``insects.detection.legOpeningPx``, None: off)."""
+    return config.get("insects", {}).get("detection", {}).get("legOpeningPx") or None
 
 
 # contours closer than this (pixel) are joined (wings and body)
@@ -71,6 +92,11 @@ _ATTRS = {
     "body_length": {"long_name": "body length (major axis of ellipse)", "units": "mm"},
     "body_width": {"long_name": "body width (minor axis of ellipse)", "units": "mm"},
     "body_area": {"long_name": "area of the body", "units": "mm2"},
+    "length_legfree": {
+        "long_name": "longest extent without legs and antennae (mask opened with "
+        "insects.detection.legOpeningPx)",
+        "units": "mm",
+    },
 }
 
 
@@ -84,12 +110,12 @@ class InsectParticle(singleParticle):
     Particle with body and wing features.
 
     Attributes ``angle_body``, ``FWL``, ``FWL_angle``, ``area_wings``, ``body_length``,
-    ``body_width`` and ``body_area`` are NaN until `dropImages` is called, which
-    VISSSlib does for every accepted particle.
+    ``body_width``, ``body_area`` and ``length_legfree`` (`bodywing.legFreeLength`) are
+    NaN until `dropImages` is called, which VISSSlib does for every accepted particle.
     """
 
     def __init__(self, parent, config, *args, **kwargs):
-        for name in FEATURE_NAMES:
+        for name in DETECTION_FEATURES:
             setattr(self, name, np.nan)
         self._slope = config.calibration.slope
         check = config.get("insects", {}).get("detection", {}).get("fwlLineCheck")
@@ -98,6 +124,7 @@ class InsectParticle(singleParticle):
         else:
             self._lineCheck = None
         self._bodyOpening = bodyOpening(config)
+        self._legOpeningPx = legOpeningPx(config)
         self._featuresDone = False
         super().__init__(parent, config, *args, **kwargs)
 
@@ -115,6 +142,10 @@ class InsectParticle(singleParticle):
         )
         for name, value in features.items():
             setattr(self, name, value)
+        if self._legOpeningPx:
+            self.length_legfree = legFreeLength(
+                self.particleBoxMask, self._legOpeningPx, self._slope
+            )
         self._featuresDone = True
 
     def dropImages(self):
@@ -141,7 +172,9 @@ class InsectParticles(detectedParticles):
            closer than 10 pixels,
         3. filling of the merged contours (the original had an optional Canny filter of
            the whole frame here, which was never switched on and is not ported),
-        4. erosion with an 8x12 ellipse and contours of the result.
+        4. erosion (the original, with an 8x12 ellipse) or opening with the ellipse of
+           ``insects.detection.erodeKernel`` (see `_finalMorphology`) and contours of
+           the result.
 
         Parameters
         ----------
@@ -159,9 +192,9 @@ class InsectParticles(detectedParticles):
 
         result = np.zeros_like(threshed)
         cv2.drawContours(result, cnts, -1, 255, thickness=cv2.FILLED)
-        kernel = _erodeKernel(self.config)
-        if kernel is not None:
-            result = cv2.morphologyEx(result, cv2.MORPH_ERODE, kernel)
+        final = _finalMorphology(self.config)
+        if final is not None:
+            result = cv2.morphologyEx(result, *final)
         threshed = result
         cnts, _ = cv2.findContours(threshed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         return [cnt for cnt in cnts if cnt.shape[0] > 2]
@@ -183,7 +216,7 @@ class InsectParticles(detectedParticles):
             ``body_area`` (dimension ``pid``).
         """
         particleProps = super().collectResults(includeCnts=includeCnts)
-        for name in FEATURE_NAMES:
+        for name in DETECTION_FEATURES:
             values = [getattr(part, name) for part in self.all.values()]
             particleProps[name] = (("pid",), np.array(values, dtype=np.float32))
             particleProps[name].attrs.update(_ATTRS[name])
@@ -327,17 +360,18 @@ def recomputeBodyWing(fname, config, skipExisting=True):
     The crops and masks of all accepted detections are in the imagesL1detect archive
     of the video (``level1detect.minBlur4picturewrite`` and ``minSize4picturewrite``
     are 0), so that a change of the body/wing split (`bodywing`) does not require a
-    new detection. The file is rewritten with the new features and the attribute
-    ``bodyOpening``.
+    new detection. The file is rewritten with the new features (``length_legfree`` is
+    added if missing) and the attribute ``bodyOpening``, which records the settings.
 
     Parameters
     ----------
     fname : str
         level1detect file.
     config : addict.Dict
-        Settings (``insects.detection.bodyOpening``, ``fwlLineCheck``).
+        Settings (``insects.detection.bodyOpening``, ``fwlLineCheck``,
+        ``legOpeningPx``).
     skipExisting : bool, optional
-        Do nothing if the file was already computed with the current ``bodyOpening``.
+        Do nothing if the file was already computed with the current settings.
 
     Returns
     -------
@@ -352,7 +386,9 @@ def recomputeBodyWing(fname, config, skipExisting=True):
     from .quicklooks import _imageArchive
 
     opening = bodyOpening(config)
-    stamp = str(opening)
+    legPx = legOpeningPx(config)
+    # the stamp records the settings of the recomputed features
+    stamp = f"{opening}; legOpeningPx {legPx}"
     with xr.open_dataset(fname) as ds:
         if skipExisting and ds.attrs.get("bodyOpening") == stamp:
             return None
@@ -364,7 +400,9 @@ def recomputeBodyWing(fname, config, skipExisting=True):
         if check and check.get("enabled", True)
         else None
     )
-    values = {name: np.full(nPid, np.nan, dtype=np.float32) for name in FEATURE_NAMES}
+    values = {
+        name: np.full(nPid, np.nan, dtype=np.float32) for name in DETECTION_FEATURES
+    }
     missing = 0
     archive = _imageArchive(fname, config) if nPid else None
     if nPid and archive is None:
@@ -385,9 +423,16 @@ def recomputeBodyWing(fname, config, skipExisting=True):
             )
             for name in FEATURE_NAMES:
                 values[name][i] = features[name]
-    for name in FEATURE_NAMES:
+            if legPx:
+                values["length_legfree"][i] = legFreeLength(
+                    mask, legPx, config.calibration.slope
+                )
+    for name in DETECTION_FEATURES:
         if name in dat:
             dat[name].values[:] = values[name]
+        elif nPid or "pid" in dat.dims:
+            dat[name] = (("pid",), values[name])
+            dat[name].attrs.update(_ATTRS[name])
     dat.attrs["bodyOpening"] = stamp
     dat.to_netcdf(fname + ".tmp")
     os.replace(fname + ".tmp", fname)

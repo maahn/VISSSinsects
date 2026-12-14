@@ -102,6 +102,47 @@ def validLengths(detections, config):
     return bodyLength, FWL
 
 
+def validLegFreeLengths(detections, config):
+    """
+    Valid leg-free lengths of the frames of an insect.
+
+    Excluded are frames without a value (detected before ``length_legfree`` existed or
+    nothing left after the opening), fragments (Dmax below
+    ``config.insects.level3.legFree.fragmentFraction`` of the median Dmax of the
+    insect) and leg pieces that were tracked with the insect (leg-free length below
+    ``legPieceFraction`` of Dmax: the opening removed almost everything).
+
+    Parameters
+    ----------
+    detections : list of xarray.Dataset
+        See `insectFeatures`; needs ``length_legfree`` [mm].
+    config : addict.Dict
+        Settings.
+
+    Returns
+    -------
+    numpy.ndarray
+        Valid values [mm].
+    """
+    if not all("length_legfree" in d for d in detections):
+        return np.array([])
+    s = config.insects.level3.legFree
+    mmPerPx = 1e-3 / config.calibration.slope
+    Dmax = np.concatenate([d["Dmax"].values.astype(float) for d in detections])
+    Dmax = Dmax * mmPerPx
+    length = np.concatenate(
+        [d["length_legfree"].values.astype(float) for d in detections]
+    )
+    if len(Dmax) == 0:
+        return length
+    valid = (
+        np.isfinite(length)
+        & (Dmax >= s.fragmentFraction * np.nanmedian(Dmax))
+        & (length >= s.legPieceFraction * Dmax)
+    )
+    return length[valid]
+
+
 def insectFeatures(detections, nFrames, config, roles=None):
     """
     Features of one insect from its detections in one or both cameras.
@@ -132,9 +173,14 @@ def insectFeatures(detections, nFrames, config, roles=None):
     dict
         ``start_time``, ``end_time``, ``n_frames`` (maximum over the cameras),
         ``Dmax_max``, ``Dmax_median`` [mm], ``area_median`` [mm²], ``body_length``
-        and ``FWL`` [mm] (quantile ``config.insects.level3.lengthQuantile`` of the
-        valid values of the frames, see `validLengths`; 1 = maximum), ``n_FWL``
-        (number of frames with a valid FWL), ``biomass_mg`` (NaN without FWL),
+        and ``FWL_split`` [mm] (body/wing split: quantile
+        ``config.insects.level3.lengthQuantile`` of the valid values of the frames,
+        see `validLengths`; 1 = maximum) with ``n_FWL_split`` frames,
+        ``length_legfree`` [mm] (median of the valid leg-free lengths, see
+        `validLegFreeLengths`) with ``n_legfree`` frames, ``FWL`` [mm] (from
+        ``config.insects.level3.fwlSource``: ``legfree`` = ``length_legfree`` /
+        ``legFree.toFWL``, ``split`` = ``FWL_split``; default split) with ``n_FWL``
+        frames, ``biomass_mg`` (from ``FWL``, NaN without),
         ``blur_median`` (of the sizing camera), ``blur_leader`` and
         ``blur_follower`` (median blur index of each camera, NaN if it did not see
         the insect), ``size_camera`` (role of the sizing camera) and the quality
@@ -151,9 +197,16 @@ def insectFeatures(detections, nFrames, config, roles=None):
 
     times = np.concatenate([d["capture_time"].values for d in detections])
     Dmax = sizing["Dmax"].values.astype(float) * mmPerPx
-    bodyLength, FWL = validLengths([sizing], config)
+    bodyLength, FWLsplit = validLengths([sizing], config)
     quantile = settings.get("lengthQuantile", 1.0)
-    FWLinsect = lengthStatistic(FWL, quantile)
+    FWLsplitInsect = lengthStatistic(FWLsplit, quantile)
+    legFree = validLegFreeLengths([sizing], config)
+    legFreeInsect = float(np.median(legFree)) if len(legFree) else np.nan
+    if settings.get("fwlSource", "split") == "legfree":
+        FWLinsect = legFreeInsect / settings.legFree.toFWL
+        nFWL = len(legFree)
+    else:
+        FWLinsect, nFWL = FWLsplitInsect, len(FWLsplit)
     blur = blurs[best]
     nFramesMax = int(max(nFrames))
     perCamera = dict(zip(roles, blurs))
@@ -166,7 +219,11 @@ def insectFeatures(detections, nFrames, config, roles=None):
         "area_median": np.nanmedian(sizing["area"].values.astype(float)) * mmPerPx**2,
         "body_length": lengthStatistic(bodyLength, quantile),
         "FWL": FWLinsect,
-        "n_FWL": len(FWL),
+        "n_FWL": nFWL,
+        "FWL_split": FWLsplitInsect,
+        "n_FWL_split": len(FWLsplit),
+        "length_legfree": legFreeInsect,
+        "n_legfree": len(legFree),
         "biomass_mg": biomass(FWLinsect, config),
         "blur_median": blur,
         "blur_leader": perCamera.get("leader", np.nan),
@@ -183,6 +240,7 @@ _DETECTION_VARIABLES = [
     "blur",
     "FWL",
     "body_length",
+    "length_legfree",
     "capture_time",
     "track_id",
 ]
@@ -240,9 +298,9 @@ def _readInterval(matchFile, leaderFile, followerFile):
         dats[role] = None
         if fname is not None:
             with xr.open_dataset(fname) as ds:
-                dats[role] = ds[
-                    _DETECTION_VARIABLES + ["track_n_frames", "track_global"]
-                ].load()
+                # length_legfree is missing in detections made before it existed
+                names = [v for v in _DETECTION_VARIABLES if v in ds]
+                dats[role] = ds[names + ["track_n_frames", "track_global"]].load()
     with xr.open_dataset(matchFile) as ds:
         insects = ds[
             ["insect_leader_track", "insect_follower_track", "insect_n_pairs"]
@@ -276,12 +334,13 @@ def _partDetections(parts, dats):
     """
     if len(parts) == 0:
         return None, 0
-    arrays = {name: [] for name in _DETECTION_VARIABLES}
+    names = [v for v in _DETECTION_VARIABLES if all(v in dats[i] for i, _ in parts)]
+    arrays = {name: [] for name in names}
     nFrames = 0
     for interval, trackId in sorted(parts):
         dat = dats[interval]
         sel = dat["track_id"].values == trackId
-        for name in _DETECTION_VARIABLES:
+        for name in names:
             arrays[name].append(dat[name].values[sel])
         nFrames += int(dat["track_n_frames"].sel(track=trackId))
     sub = xr.Dataset(
