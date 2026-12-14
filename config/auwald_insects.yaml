@@ -69,7 +69,11 @@ insects:
     erodeKernel: [3, 3]
     # final step with erodeKernel (detection._finalMorphology): erode (the original) or open (erosion followed by
     # dilation). The opening removes legs thinner than the kernel like the erosion, but the remaining parts keep their
-    # full extent, so that the crop no longer ends inside dark wings (Dec 2026, see erodeKernel).
+    # full extent, so that the crop no longer ends inside dark wings (Dec 2026, see erodeKernel). Season rerun,
+    # 44 crops of the manual checks on 16 June found again: crops 2 px larger, cut at a dark part 30 -> 9 %. In the
+    # remaining ones (full-frame masks of 4) the foreground mask ends 1 px early: the outermost, half covered pixel of a
+    # wing tip (grey value halfway between background and insect) is a single-pixel row that the 2x2 and 3x3 openings
+    # remove. That is about 0.5 px of the true extent; a crop margin would need a VISSSlib option and is not used.
     finalOperation: open
     # opening [px, ellipse diameter] before the leg-free length of every detection (bodywing.legFreeLength): removes
     # legs and antennae (2-3 px wide), keeps body and wings. Chosen with a blind manual check of 32 insects in 3-4
