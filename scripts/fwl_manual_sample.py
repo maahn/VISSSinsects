@@ -1,8 +1,9 @@
 """
 Sample of frames for a manual check of the forewing length (FWL).
 
-Draws random frames of matched sharp level 3 insects of the given days and writes, per
-frame, the image (PNG, no mask, no lines) for the manual measurement and a key with
+Draws random frames of sharp level 3 insects in the common observation volume
+(``analysis.addSampleFlags``) of the given days, from the camera that level 3 sizes them
+with (``size_camera``, the sharper one), and writes, per frame, the image (PNG, no mask, no lines) for the manual measurement and a key with
 the automatic FWL and its line for every variant of scripts/wing_opening_eval.py. The
 key is kept apart from the images so that the measurement is blind. Only frames for
 which at least one variant gives an FWL are drawn.
@@ -24,7 +25,7 @@ import xarray as xr
 from VISSSlib import tools
 
 from body_opening_eval import trackFrames
-from visssinsects import bodywing, config as cfgModule, detection, paths
+from visssinsects import analysis, bodywing, config as cfgModule, detection, paths
 from wing_opening_eval import VARIANTS
 
 
@@ -63,10 +64,11 @@ def main():
             paths.levelFile(config, "level3insects", "both", day)
         ) as ds:
             ins = ds.drop_dims("interval").to_dataframe().reset_index()
+        ins = analysis.addSampleFlags(ins, config)
         ins = ins[
             ins["enough_frames"].astype(bool)
             & ins["sharp"].astype(bool)
-            & (ins["camera"] == "both")
+            & ins["in_volume"].astype(bool)
         ]
         det = {r: trackFrames(config, r, day) for r in ("leader", "follower")}
         archives = {}
@@ -75,7 +77,8 @@ def main():
             if n >= nPerDay:
                 break
             insect = ins.iloc[i]
-            role = rng.choice(["leader", "follower"])
+            # level 3 measures FWL on the sharper camera only
+            role = insect["size_camera"]
             ids = str(insect[f"{role}_track"]).split(";")
             cand = det[role][det[role]["track_global"].isin(ids)]
             # one random frame of the insect with an FWL in at least one variant
