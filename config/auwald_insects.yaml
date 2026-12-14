@@ -52,7 +52,13 @@ insects:
     # regrowth of the tips): frames with an FWL 71 -> 82-88 % (legs no longer end the wing contour), median FWL
     # 2.09 -> 1.72-2.03 mm, but no better agreement of the cameras (rho 0.72 -> 0.62-0.73, within 20 % 61 -> 57-61 %;
     # best 0.3 with 3 px regrowth: 0.73, 61 %). Example images remove some lines along legs and add others along
-    # the remaining legs and antennae. Not used: the camera agreement cannot show whether it is more correct.
+    # the remaining legs and antennae. Blind manual FWL of 100 random frames (sizing camera, same days;
+    # scripts/fwl_manual_sample.py, fwl_manual_compare.py; Dec 2026): forewing seen in 76. Per frame, the current
+    # method agrees poorly (FWL in 55 % of them, rho 0.05, within 20 % 26 %), opened with 0.3 somewhat better
+    # (91 %, rho 0.31, 49 %); both give an FWL in 75-92 % of the frames without a visible forewing, and the automatic
+    # wing tip lies within 5 px of a manual end point in only 24/29 %: the line mostly follows legs or the abdomen.
+    # 25 of the 100 crops cut through the insect (the foreground mask stops inside a wing), cause not yet known.
+    # Not used: neither version measures the forewing reliably.
     # final erosion of the merged contours [width, height] px (ellipse). The original code used 8x12, which cut
     # off legs and wings, lost many thin sharp insects completely and shrank the bounding boxes so that the crops
     # cut through the insects (20 Aug 21:40: median Dmax 53/80/91 px for 8x12/3x3/none, crops with dark edges
