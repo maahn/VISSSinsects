@@ -3,11 +3,16 @@
 CASE is a day (YYYYMMDD) or a range of days (YYYYMMDD-YYYYMMDD). The commands loop over
 the 10-min files of the days; the work itself is done in the modules `detection`,
 `tracking`, `matching` and `level3`.
+
+``reprocess SETTINGS CASE [--steps ...] [--force]`` runs the steps for all days through
+a task queue drained by VISSSlib workers on SLURM (`visssinsects.reprocess`); its tasks
+are ``detectfile SETTINGS VIDEO`` and the per-day commands.
 """
 
 import argparse
 import multiprocessing
 import os
+import sys
 import time
 
 import numpy as np
@@ -21,7 +26,9 @@ from . import matching, paths, tracking
 from .config import readSettings
 
 COMMANDS = [
+    "reprocess",
     "detect",
+    "detectfile",
     "listdetect",
     "track",
     "rotation",
@@ -305,7 +312,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="visssinsects", description=__doc__)
     parser.add_argument("command", choices=COMMANDS)
     parser.add_argument("settings", help="insect settings yaml")
-    parser.add_argument("case", help="YYYYMMDD or YYYYMMDD-YYYYMMDD")
+    parser.add_argument(
+        "case", help="YYYYMMDD or YYYYMMDD-YYYYMMDD (detectfile: a level 0 video)"
+    )
     parser.add_argument("--jobs", type=int, default=1, help="parallel processes")
     parser.add_argument(
         "--outdir",
@@ -320,9 +329,47 @@ def main(argv=None):
         help="detect: redo only videos whose existing detection had frames with more "
         "objects than this (the old maxMovingObjects)",
     )
+    parser.add_argument(
+        "--steps",
+        default="detect,track,rotation,match,level3,quicklook,grouping",
+        help="reprocess: comma-separated steps (detect, bodywing, track, rotation, "
+        "match, level3, quicklook, grouping)",
+    )
+    parser.add_argument(
+        "--executor",
+        choices=["slurm", "local"],
+        default="slurm",
+        help="reprocess: workers as SLURM jobs (insects.processing) or local processes",
+    )
     args = parser.parse_args(argv)
 
     config = _load(args.settings, args.outdir)
+    if args.command == "detectfile":
+        # one video, always redone; a failure exits non-zero (task queue)
+        from .detection import detectInsects
+
+        logger.remove()
+        detectInsects(args.case, config, writeNc=True, skipExisting=False)
+        return
+    if args.command == "reprocess":
+        from . import reprocess
+
+        days = list(tools.getCaseRange(args.case, config, endYesterday=False))
+        workers, nWorkers = reprocess.workersFromSettings(
+            config, args.executor, localJobs=args.jobs
+        )
+        failed = reprocess.reprocess(
+            args.settings,
+            days,
+            args.steps.split(","),
+            workers,
+            nWorkers,
+            force=args.force,
+        )
+        if failed:
+            print("FAILED", failed)
+            sys.exit(1)
+        return
     for case in tools.getCaseRange(args.case, config, endYesterday=False):
         t0 = time.time()
         if args.command == "detect":
@@ -336,7 +383,7 @@ def main(argv=None):
                 redoAbove=args.redo_above,
             )
         elif args.command == "listdetect":
-            # one video per line, e.g. for scripts/slurm/detect_files.sh
+            # one video per line: the videos the detect step would process
             for fname in pendingDetect(config, case):
                 print(fname)
         elif args.command == "bodywing":

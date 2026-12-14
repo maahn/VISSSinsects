@@ -37,6 +37,14 @@ insects:
   period: [20240611, 20241009]
   # seed of the OpenCV random generator (KNN background subtraction samples randomly)
   randomSeed: 0
+  # Season processing (python -m visssinsects reprocess, visssinsects.reprocess): one file task queue
+  # (pathOut with level insects_queue), drained by VISSSlib workers (one SLURM job per node, one task per CPU);
+  # detection has one task per video, the later steps one per day. With one SLURM job per day (Dec 2026) a day
+  # with a few hour-long rain videos kept a 64-core node for hours with 4 cores in use.
+  processing:
+    partition: pq2
+    cpusPerTask: 64  # pq2 nodes have 64 CPUs and no memory limit per node
+    workers: 6  # worker jobs kept running (pq2 has 6 nodes)
   # Level 1 detection (visssinsects.detection)
   detection:
     # opening of the dark body mask (bodywing.openBody) with an ellipse of this fraction of the mask thickness

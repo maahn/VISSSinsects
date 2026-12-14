@@ -32,19 +32,23 @@ forest ("auwald"), 11 June to 9 October 2024; the paper is in `overleaf/`.
 
 `python -m visssinsects <command> config/auwald_insects.yaml YYYYMMDD[-YYYYMMDD]` with the
 commands `detect`, `track`, `rotation`, `match`, `level3`, `quicklook`, `grouping`
-(`bodywing` redoes the body/wing split from the stored crops, `listdetect` detects a list of
-videos). Season runs: `scripts/slurm/season.sh`, then `rematch.sh`.
+(`bodywing` redoes the body/wing split from the stored crops, `listdetect` lists the videos
+still to detect). Season runs: `scripts/reprocess.sh` (`reprocess` command), never one SLURM
+job per day: all tasks go into one file task queue drained by VISSSlib workers (one job per
+node, one task per CPU), detection with one task per video, the later steps with one per day,
+step after step for all days.
 
 - Files are assigned to days by their 10-min interval, not by directory (a video starting at
   23:59:59 belongs to the next day), so days can run in parallel. Day boundaries are not
   stitched.
 - Camera alignment is fitted **daily** from the insects (`rotation`): the cameras moved during
   the 6-10 July gap and drift. With a fixed alignment about 40 % of the matches were lost.
-  Rejected days must be refitted one after the other (`rematch.sh`).
+  Rejected days must be refitted one after the other (`reprocess` does this after the
+  parallel fit).
 - OpenCV's KNN background subtraction samples randomly; `insects.randomSeed` makes detection
   reproducible (standard VISSSlib processing does not seed it).
-- On hour-long rain videos loky loses its semaphores; use `scripts/slurm/detect_files.sh`
-  (one forked process per video).
+- Hour-long rain videos take hours to detect; with one job per day most cores of a node
+  stayed idle waiting for them.
 - `calibration.slope` is in px/um: divide to get lengths from pixels.
 
 ## Analysis decisions (agreed with Max Maahn)
