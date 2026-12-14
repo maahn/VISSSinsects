@@ -57,12 +57,15 @@ insects:
     # method agrees poorly (FWL in 55 % of them, rho 0.05, within 20 % 26 %), opened with 0.3 somewhat better
     # (91 %, rho 0.31, 49 %); both give an FWL in 75-92 % of the frames without a visible forewing, and the automatic
     # wing tip lies within 5 px of a manual end point in only 24/29 %: the line mostly follows legs or the abdomen.
-    # 25 of the 100 crops cut through the insect (the foreground mask stops inside a wing), cause not yet known.
+    # 25 of the 100 crops cut through the insect by 1-2 px (final erosion, see erodeKernel).
     # Not used: neither version measures the forewing reliably.
     # final erosion of the merged contours [width, height] px (ellipse). The original code used 8x12, which cut
     # off legs and wings, lost many thin sharp insects completely and shrank the bounding boxes so that the crops
     # cut through the insects (20 Aug 21:40: median Dmax 53/80/91 px for 8x12/3x3/none, crops with dark edges
     # 21/3/0 %). 3x3 is what the paper describes; without erosion the blur halo of the mask grows a little.
+    # With 3x3 the crop (bounding box of the eroded contour) still ends 1-2 px inside dark wings and thin legs
+    # break off as separate pieces: 25 of 100 sharp crops cut through a dark part (manual FWL check, Dec 2026;
+    # rerun of 2 detections with the full-frame masks), so FWL and Dmax are ~1-2 px (0.06-0.12 mm) too small.
     erodeKernel: [3, 3]
     # geometric check of the forewing line (visssinsects.bodywing.checkFWLLine). The wing mask (insect mask minus
     # body) also holds legs, antennae and the blurred margin of the body; on 369 sharp detections of 3 days 75 % of
