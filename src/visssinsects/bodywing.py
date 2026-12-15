@@ -649,41 +649,47 @@ def _isLineInMask(tip, vertex, mask, threshold=0.7):
     return (lineInMask / linePixels) >= threshold
 
 
-def feretLength(mask):
+def feretLength(mask, largestOnly=True):
     """
-    Longest extent (maximum Feret diameter) of the largest component of a mask.
+    Longest extent (maximum Feret diameter) of a mask.
 
     Parameters
     ----------
     mask : numpy.ndarray
         Mask, non-zero inside.
+    largestOnly : bool, optional
+        Only the largest component (default); otherwise all components.
 
     Returns
     -------
     float
-        Largest distance between two pixels of the component plus one pixel [px]; NaN
-        for an empty mask.
+        Largest distance between two pixels (of the largest component) plus one pixel
+        [px]; NaN for an empty mask.
     """
     n, labels, stats, _ = cv2.connectedComponentsWithStats(
         (mask > 0).astype(np.uint8), connectivity=8
     )
     if n < 2:
         return np.nan
-    largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-    points = np.argwhere(labels == largest)[:, ::-1].astype(np.float32)
+    if largestOnly:
+        largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        points = np.argwhere(labels == largest)[:, ::-1].astype(np.float32)
+    else:
+        points = np.argwhere(labels > 0)[:, ::-1].astype(np.float32)
     hull = cv2.convexHull(points).reshape(-1, 2)
     if len(hull) < 2:
         return 1.0
     return float(np.sqrt(((hull[:, None] - hull[None]) ** 2).sum(-1)).max() + 1)
 
 
-def legFreeLength(particleBoxMask, openingPx, slope):
+def legFreeLength(particleBoxMask, openingPx, slope, allPieces=False):
     """
     Longest extent of an insect without legs and antennae.
 
     The mask is opened with an ellipse of ``openingPx`` diameter, which removes legs and
     antennae (2-3 px wide) but keeps body and wings, and the maximum Feret diameter of the
-    largest remaining component is measured (`feretLength`). Over the frames of a track
+    largest remaining component (``allPieces``: of all remaining pieces) is measured
+    (`feretLength`). Over the frames of a track
     the wings are seen spread and folded; the median of this length is a measure of the
     size of the insect that does not depend on the body/wing split (see
     ``config.insects.level3.legFreeToFWL``).
@@ -696,6 +702,10 @@ def legFreeLength(particleBoxMask, openingPx, slope):
         Diameter of the opening ellipse [px].
     slope : float
         Calibration slope in pixel per micrometre.
+    allPieces : bool, optional
+        Measure over all pieces left after the opening, e.g. for an insect detected as
+        a group of pieces (``insects.detection.contourJoin: group``), whose wings may
+        be a separate piece.
 
     Returns
     -------
@@ -708,4 +718,4 @@ def legFreeLength(particleBoxMask, openingPx, slope):
             cv2.MORPH_ELLIPSE, (int(openingPx), int(openingPx))
         )
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
-    return feretLength(mask) / slope * 1e-3
+    return feretLength(mask, largestOnly=not allPieces) / slope * 1e-3

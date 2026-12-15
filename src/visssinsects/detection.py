@@ -76,6 +76,22 @@ def _finalMorphology(config):
     return operation, kernel
 
 
+def _contourJoin(config):
+    """
+    How close contours become one insect (``insects.detection.contourJoin``).
+
+    ``polygon`` (the original): the points of the contours are concatenated and filled
+    as one polygon, so straight edges from the end of one piece to the start of the
+    next enclose background. ``group``: the pieces stay separate and are passed to
+    VISSSlib as one particle (a group of contours, see
+    ``VISSSlib.detection.contourPieces``).
+    """
+    join = config.get("insects", {}).get("detection", {}).get("contourJoin", "polygon")
+    if join not in ("polygon", "group"):
+        raise ValueError(f"insects.detection.contourJoin: unknown value {join!r}")
+    return join
+
+
 def legOpeningPx(config):
     """Opening for the leg-free length (``insects.detection.legOpeningPx``, None: off)."""
     return config.get("insects", {}).get("detection", {}).get("legOpeningPx") or None
@@ -125,6 +141,7 @@ class InsectParticle(singleParticle):
             self._lineCheck = None
         self._bodyOpening = bodyOpening(config)
         self._legOpeningPx = legOpeningPx(config)
+        self._allPieces = _contourJoin(config) == "group"
         self._featuresDone = False
         super().__init__(parent, config, *args, **kwargs)
 
@@ -144,7 +161,10 @@ class InsectParticle(singleParticle):
             setattr(self, name, value)
         if self._legOpeningPx:
             self.length_legfree = legFreeLength(
-                self.particleBoxMask, self._legOpeningPx, self._slope
+                self.particleBoxMask,
+                self._legOpeningPx,
+                self._slope,
+                allPieces=self._allPieces,
             )
         self._featuresDone = True
 
@@ -168,13 +188,18 @@ class InsectParticles(detectedParticles):
         steps are reproduced)
 
         1. morphological opening of the foreground mask with a 2x2 ellipse,
-        2. contours (``CHAIN_APPROX_SIMPLE``) and merging of contours that have points
-           closer than 10 pixels,
-        3. filling of the merged contours (the original had an optional Canny filter of
-           the whole frame here, which was never switched on and is not ported),
+        2. contours (``CHAIN_APPROX_SIMPLE``),
+        3. with ``contourJoin: polygon`` (the original): merging of contours that have
+           points closer than 10 pixels into one point list and filling of it (the
+           original had an optional Canny filter of the whole frame here, which was
+           never switched on and is not ported); with ``group``: filling of each
+           contour,
         4. erosion (the original, with an 8x12 ellipse) or opening with the ellipse of
            ``insects.detection.erodeKernel`` (see `_finalMorphology`) and contours of
-           the result.
+           the result,
+        5. with ``group``: contours closer than 10 pixels form one insect (a list of
+           contours; VISSSlib fills the pieces separately and sums area and
+           perimeter, see `_contourJoin`).
 
         Parameters
         ----------
@@ -184,11 +209,14 @@ class InsectParticles(detectedParticles):
         Returns
         -------
         list
-            Contours with at least 3 points.
+            Contours with at least 3 points (``polygon``) or, for ``group``, contours
+            and lists of contours (one insect each).
         """
+        join = _contourJoin(self.config)
         threshed = cv2.morphologyEx(fgMask, cv2.MORPH_OPEN, _KERNEL_OPEN)
         cnts, _ = cv2.findContours(threshed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        cnts = _mergeCloseContours(list(cnts), _MERGE_DISTANCE)
+        if join == "polygon":
+            cnts = _mergeCloseContours(list(cnts), _MERGE_DISTANCE)
 
         result = np.zeros_like(threshed)
         cv2.drawContours(result, cnts, -1, 255, thickness=cv2.FILLED)
@@ -197,7 +225,13 @@ class InsectParticles(detectedParticles):
             result = cv2.morphologyEx(result, *final)
         threshed = result
         cnts, _ = cv2.findContours(threshed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        return [cnt for cnt in cnts if cnt.shape[0] > 2]
+        cnts = [cnt for cnt in cnts if cnt.shape[0] > 2]
+        if join == "polygon":
+            return cnts
+        return [
+            group[0] if len(group) == 1 else group
+            for group in _groupCloseContours(cnts, _MERGE_DISTANCE)
+        ]
 
     def collectResults(self, includeCnts=False):
         """
@@ -225,13 +259,12 @@ class InsectParticles(detectedParticles):
 
 def _mergeCloseContours(cnts, minDistance):
     """
-    Join contours that have points closer than ``minDistance`` pixels.
+    Join contours that have points closer than ``minDistance`` pixels into one.
 
-    Contours are joined transitively: if A is close to B and B is close to C, all three
-    form one contour, whatever the order. All points of the joined contours are kept
-    (union-find on the "closer than" relation). The points of the members are
-    concatenated in the order of the input list; the joined contour takes the position
-    of its first member.
+    The points of the members of a group (`_groupCloseContours`) are concatenated in
+    the order of the input list; the joined contour takes the position of its first
+    member. Filled as a polygon, the concatenated points give straight edges from the
+    end of one member to the start of the next (``contourJoin: polygon``).
 
     Parameters
     ----------
@@ -244,6 +277,32 @@ def _mergeCloseContours(cnts, minDistance):
     -------
     list of numpy.ndarray
         Joined contours.
+    """
+    return [
+        group[0] if len(group) == 1 else np.vstack(group)
+        for group in _groupCloseContours(cnts, minDistance)
+    ]
+
+
+def _groupCloseContours(cnts, minDistance):
+    """
+    Groups of contours that have points closer than ``minDistance`` pixels.
+
+    Contours are grouped transitively: if A is close to B and B is close to C, all three
+    form one group, whatever the order (union-find on the "closer than" relation).
+    Groups are ordered by their first member, members by the input order.
+
+    Parameters
+    ----------
+    cnts : list of numpy.ndarray
+        OpenCV contours.
+    minDistance : float
+        Contours with a point distance below this value (pixel) are grouped.
+
+    Returns
+    -------
+    list of list of numpy.ndarray
+        Groups of contours (a single contour is a group of one).
     """
     n = len(cnts)
     # Bounding boxes (xmin, ymin, xmax, ymax) allow skipping the point distances of
@@ -278,13 +337,10 @@ def _mergeCloseContours(cnts, minDistance):
     for k in range(n):
         if len(cnts[k]) > 0:
             groups.setdefault(find(k), []).append(k)
-    result = []
-    for members in sorted(groups.values(), key=lambda m: m[0]):
-        if len(members) == 1:
-            result.append(cnts[members[0]])
-        else:
-            result.append(np.vstack([cnts[k] for k in members]))
-    return result
+    return [
+        [cnts[k] for k in members]
+        for members in sorted(groups.values(), key=lambda m: m[0])
+    ]
 
 
 def _box(cnt):
@@ -388,7 +444,8 @@ def recomputeBodyWing(fname, config, skipExisting=True):
     opening = bodyOpening(config)
     legPx = legOpeningPx(config)
     # the stamp records the settings of the recomputed features
-    stamp = f"{opening}; legOpeningPx {legPx}"
+    allPieces = _contourJoin(config) == "group"
+    stamp = f"{opening}; legOpeningPx {legPx}" + ("; all pieces" if allPieces else "")
     with xr.open_dataset(fname) as ds:
         if skipExisting and ds.attrs.get("bodyOpening") == stamp:
             return None
@@ -425,7 +482,7 @@ def recomputeBodyWing(fname, config, skipExisting=True):
                 values[name][i] = features[name]
             if legPx:
                 values["length_legfree"][i] = legFreeLength(
-                    mask, legPx, config.calibration.slope
+                    mask, legPx, config.calibration.slope, allPieces=allPieces
                 )
     for name in DETECTION_FEATURES:
         if name in dat:

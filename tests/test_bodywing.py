@@ -303,3 +303,17 @@ def test_leg_free_length_ignores_legs():
     legFree = bodywing.legFreeLength(mask, 5, SLOPE) / MM_PER_PIXEL
     assert withLegs > 50
     assert 28 <= legFree <= 33
+
+
+def test_legfree_all_pieces():
+    import cv2
+
+    from visssinsects.bodywing import legFreeLength
+
+    mask = np.zeros((40, 80), np.uint8)
+    cv2.rectangle(mask, (5, 10), (30, 25), 255, -1)
+    cv2.rectangle(mask, (40, 10), (70, 25), 255, -1)  # separate piece (wing)
+    largest = legFreeLength(mask, 5, 1e-3)
+    both = legFreeLength(mask, 5, 1e-3, allPieces=True)
+    assert both > largest
+    assert both == pytest.approx(np.hypot(65, 15) + 1, abs=1.5)

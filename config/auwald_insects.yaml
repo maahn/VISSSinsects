@@ -83,6 +83,12 @@ insects:
     # wing tip (grey value halfway between background and insect) is a single-pixel row that the 2x2 and 3x3 openings
     # remove. That is about 0.5 px of the true extent; a crop margin would need a VISSSlib option and is not used.
     finalOperation: open
+    # how contours closer than 10 px become one insect (detection._contourJoin): polygon (the original) concatenates
+    # their points and fills them as one polygon, whose straight edges from the end of one piece to the start of the
+    # next enclose background (40 sample videos, Dec 2026: 18 % of the detections, 4.9 % of the sharp ones; often
+    # triangles between legs). group keeps the pieces separate and passes them to VISSSlib as one particle: mask =
+    # union of the filled pieces, area and perimeter summed, point-based features (Dmax, box, hull) over all pieces.
+    contourJoin: group
     # opening [px, ellipse diameter] before the leg-free length of every detection (bodywing.legFreeLength): removes
     # legs and antennae (2-3 px wide), keeps body and wings. Chosen with a blind manual check of 32 insects in 3-4
     # frames each (scripts/insect_size_sample.py, Dec 2026): median leg-free length over the frames against the
