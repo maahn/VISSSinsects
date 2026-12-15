@@ -24,6 +24,8 @@ NUMDIR = ROOT / "figures" / "numbers"
 BLUE, ORANGE, GREEN = "#0072B2", "#E69F00", "#009E73"
 VERMILLION, SKY, PURPLE, YELLOW = "#D55E00", "#56B4E9", "#CC79A7", "#F0E442"
 GREY = "#7f7f7f"
+# outside the palette: a line that must stand out from VERMILLION and ORANGE
+RED = "#E00000"
 CYCLE = [BLUE, VERMILLION, GREEN, ORANGE, PURPLE, SKY]
 
 # page widths [in]

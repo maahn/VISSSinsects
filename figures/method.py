@@ -217,7 +217,8 @@ def main():
             ax.plot(
                 [tip[0], vertex[0]],
                 [tip[1], vertex[1]],
-                color=common.VERMILLION,
+                # red, clearly apart from the orange wing shading
+                color=common.RED,
                 lw=1.5,
                 label=f"forewing length {geo['features']['FWL']:.1f} mm",
             )
@@ -267,7 +268,8 @@ def main():
         setTicks([0, 25, 50, 75])
     ax.set_zticks([0, 20, 40, 60])
     ax.view_init(elev=20, azim=-60)
-    cb = fig.colorbar(sc, ax=ax, fraction=0.04, pad=0.2, shrink=0.7)
+    # pad keeps the colour bar clear of the height label
+    cb = fig.colorbar(sc, ax=ax, fraction=0.04, pad=0.3, shrink=0.7)
     cb.set_label("time (ms)")
     ax.text2D(0.0, 1.04, "c", transform=ax.transAxes, fontweight="bold", fontsize=9)
 
