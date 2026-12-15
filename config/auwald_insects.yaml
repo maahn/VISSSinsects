@@ -347,7 +347,10 @@ insects:
     obsSigmaPx: 2.5        # uncertainty of the leader z of a pair [px] (= sigma.Z of the matching)
     nSamples: 1000         # pairs per fit (random, ...)
     maxPairsPerTrack: 5    # ... at most this many per track pair, so that long tracks do not dominate
-    minPairs: 30           # fewer pairs: no estimate, the previous day's is used
+    # fewer pairs: no estimate, the previous day's is used. 23 of 121 days (Dec 2026): 7-9 Jul without data, the
+    # others with few insects. The nearest instead of the previous accepted day was tested on the 8 days where it
+    # differs (4 Jul, 12/13/24/29 Sep, 5-7 Oct): matched insects (>= minMatchedPairs) 609 -> 607, so not used.
+    minPairs: 30
     maxResidualSpreadPx: 5 # robust spread of the z residual of the final fit above this: not accepted
   matching:
     # a leader and a follower track are one insect if they share at least this many matched detection pairs
