@@ -1,11 +1,11 @@
 """
-Method figure: detection, body/wing split, tracking and matching of one insect.
+Method figure: detection, body and leg-free length, tracking and matching of one insect.
 
 All panels are drawn from the stored data of one example insect
 (``config.insects.analysis.figures.method.insectId``): the image crops and masks of
 the imagesL1detect archives, the level2track and level2match files and the level 3
-record. The geometry of panel b is recomputed with `visssinsects.bodywing`, which is
-the same computation as in the processing.
+record. The geometry of panels b and d is recomputed with `visssinsects.bodywing`,
+which is the same computation as in the processing.
 """
 
 import cv2
@@ -131,14 +131,23 @@ def main():
         & pairs["follower_pid"].isin(det["follower"]["pid"])
     ]
 
-    fig = plt.figure(figsize=(common.WIDTH, 5.0))
-    gs = GridSpec(3, 1, figure=fig, height_ratios=[1.6, 0.55, 0.55], hspace=0.3)
+    fig = plt.figure(figsize=(common.WIDTH, 5.5))
+    gs = GridSpec(3, 1, figure=fig, height_ratios=[1.75, 0.55, 0.55], hspace=0.42)
     top = gs[0].subgridspec(1, 3, width_ratios=[1, 1, 1.3], wspace=0.5)
 
-    # (a) detection on a typical leader frame: body length and FWL of the frame closest
-    # to the Level 3 values of the insect (the same frame is used in panel b)
+    # (a) detection on a typical leader frame: body length and leg-free length of the
+    # frame closest to the Level 3 values of the insect (the same frame is used in b)
     lead = det["leader"]
     opening = detection.bodyOpening(config)
+    legPx = detection.legOpeningPx(config)
+    allPieces = config.insects.detection.get("contourJoin") == "group"
+    toFWL = config.insects.level3.legFree.toFWL
+
+    def legFree(mask):
+        """Leg-free mask and its longest extent (p1, p2, length [px]) or None."""
+        m = bodywing.legFreeMask(mask, legPx)
+        return m, bodywing.feretLine(m, largestOnly=not allPieces)
+
     misfit = []
     for _, d in lead.iterrows():
         im, ma = readCrop(d["archive"], d["pid"], archives)
@@ -147,9 +156,11 @@ def main():
         f = bodywing.bodyWingFeatures(
             cr, ma, None, config.calibration.slope, bodyOpening=opening
         )
+        line = legFree(ma)[1]
+        lf = line[2] * mmPerPx if line is not None else np.nan
         misfit.append(
             abs(np.log(f["body_length"] / float(insect["body_length"])))
-            + abs(np.log(f["FWL"] / float(insect["FWL"])))
+            + abs(np.log(lf / float(insect["length_legfree"])))
         )
     misfit = pd.Series(misfit, index=lead.index)
     best = lead.loc[misfit.idxmin() if misfit.notna().any() else lead["blur"].idxmax()]
@@ -187,7 +198,7 @@ def main():
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, 0.0), fontsize=6, ncol=1)
     common.panelLabel(ax, "a")
 
-    # (b) body/wing split on the same frame as panel a
+    # (b) body and leg-free length on the same frame as panel a
     frameB = best
     imgB, maskB = readCrop(frameB["archive"], frameB["pid"], archives)
     crop = imgB.copy()
@@ -197,10 +208,18 @@ def main():
     )
     ax = fig.add_subplot(top[1])
     ax.imshow(imgB, cmap="gray", vmin=0, vmax=255)
+    freeMask, freeLine = legFree(maskB)
+    cnts, _ = cv2.findContours(freeMask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    for k, c in enumerate(cnts):
+        c = np.vstack([c[:, 0, :], c[:1, 0, :]])
+        ax.plot(
+            c[:, 0],
+            c[:, 1],
+            color=common.GREEN,
+            lw=1,
+            label="without legs and antennae" if k == 0 else None,
+        )
     if geo is not None:
-        wing = np.ma.masked_equal(geo["wingMask"], 0)
-        wingCmap = mpl.colors.ListedColormap([common.ORANGE])
-        ax.imshow(wing, cmap=wingCmap, alpha=0.35)
         bc = geo["bodyContour"][:, 0, :]
         bc = np.vstack([bc, bc[:1]])
         ax.plot(bc[:, 0], bc[:, 1], color=common.PURPLE, lw=1, label="body")
@@ -212,17 +231,15 @@ def main():
             lw=1.5,
             label=f"body length {geo['features']['body_length']:.1f} mm",
         )
-        if geo["fwlLine"] is not None:
-            tip, vertex = geo["fwlLine"]
-            ax.plot(
-                [tip[0], vertex[0]],
-                [tip[1], vertex[1]],
-                # red, clearly apart from the orange wing shading
-                color=common.RED,
-                lw=1.5,
-                label=f"forewing length {geo['features']['FWL']:.1f} mm",
-            )
-        ax.plot([], [], color=common.ORANGE, lw=4, alpha=0.35, label="wings")
+    if freeLine is not None:
+        p1, p2, length = freeLine
+        ax.plot(
+            [p1[0], p2[0]],
+            [p1[1], p2[1]],
+            color=common.RED,
+            lw=1.5,
+            label=f"leg-free length {length * mmPerPx:.1f} mm",
+        )
     ax.set_xlim(-0.5, imgB.shape[1] - 0.5)
     ax.set_ylim(imgB.shape[0] - 0.5, -0.5)
     scaleBar(ax, imgB, mmPerPx)
@@ -286,7 +303,17 @@ def main():
         ax = fig.add_subplot(row[k])
         ax.imshow(pad(cimg, size), cmap="gray", vmin=0, vmax=255)
         ms = (r["time"] - lead["time"].iloc[0]).total_seconds() * 1e3
-        ax.set_title(f"{ms:.0f} ms", fontsize=6, pad=2)
+        title = f"{ms:.0f} ms"
+        line = legFree(readCrop(r["archive"], r["pid"], archives)[1])[1]
+        if line is not None:
+            # offset of the crop on the padded canvas (see `pad`)
+            off = np.array(
+                [(size[1] - cimg.shape[1]) // 2, (size[0] - cimg.shape[0]) // 2]
+            )
+            p1, p2 = line[0] + off, line[1] + off
+            ax.plot([p1[0], p2[0]], [p1[1], p2[1]], color=common.RED, lw=1)
+            title += f"\n{line[2] * mmPerPx:.1f} mm"
+        ax.set_title(title, fontsize=6, pad=2)
         ax.axis("off")
         if k == 0:
             common.panelLabel(ax, "d", x=-0.15, y=1.15)
@@ -350,6 +377,8 @@ def main():
             "methodDurationMs": common.fmt(duration),
             "methodDmax": common.fmt(float(insect["Dmax_max"]), 1),
             "methodFWL": common.fmt(float(insect["FWL"]), 1),
+            "methodLegFree": common.fmt(float(insect["length_legfree"]), 1),
+            "methodNLegFree": common.fmt(int(insect["n_legfree"])),
             "methodBodyLength": common.fmt(float(insect["body_length"]), 1),
             "methodBiomass": common.fmt(float(insect["biomass_mg"]), 2),
             "methodBodyOpeningPercent": common.fmt(100 * opening),

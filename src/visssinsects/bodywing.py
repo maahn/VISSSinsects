@@ -649,6 +649,42 @@ def _isLineInMask(tip, vertex, mask, threshold=0.7):
     return (lineInMask / linePixels) >= threshold
 
 
+def feretLine(mask, largestOnly=True):
+    """
+    End points and length of the longest extent (maximum Feret diameter) of a mask.
+
+    Parameters
+    ----------
+    mask : numpy.ndarray
+        Mask, non-zero inside.
+    largestOnly : bool, optional
+        Only the largest component (default); otherwise all components.
+
+    Returns
+    -------
+    tuple or None
+        ``(p1, p2, length)``: end points (x, y) [px] and the largest distance between
+        two pixels (of the largest component) plus one pixel [px]; None for an empty
+        mask.
+    """
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(
+        (mask > 0).astype(np.uint8), connectivity=8
+    )
+    if n < 2:
+        return None
+    if largestOnly:
+        largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        points = np.argwhere(labels == largest)[:, ::-1].astype(np.float32)
+    else:
+        points = np.argwhere(labels > 0)[:, ::-1].astype(np.float32)
+    hull = cv2.convexHull(points).reshape(-1, 2)
+    if len(hull) < 2:
+        return hull[0], hull[0], 1.0
+    dist = np.sqrt(((hull[:, None] - hull[None]) ** 2).sum(-1))
+    i, j = np.unravel_index(int(dist.argmax()), dist.shape)
+    return hull[i], hull[j], float(dist[i, j] + 1)
+
+
 def feretLength(mask, largestOnly=True):
     """
     Longest extent (maximum Feret diameter) of a mask.
@@ -664,22 +700,35 @@ def feretLength(mask, largestOnly=True):
     -------
     float
         Largest distance between two pixels (of the largest component) plus one pixel
-        [px]; NaN for an empty mask.
+        [px]; NaN for an empty mask. See `feretLine`.
     """
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(
-        (mask > 0).astype(np.uint8), connectivity=8
-    )
-    if n < 2:
-        return np.nan
-    if largestOnly:
-        largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-        points = np.argwhere(labels == largest)[:, ::-1].astype(np.float32)
-    else:
-        points = np.argwhere(labels > 0)[:, ::-1].astype(np.float32)
-    hull = cv2.convexHull(points).reshape(-1, 2)
-    if len(hull) < 2:
-        return 1.0
-    return float(np.sqrt(((hull[:, None] - hull[None]) ** 2).sum(-1)).max() + 1)
+    line = feretLine(mask, largestOnly)
+    return np.nan if line is None else line[2]
+
+
+def legFreeMask(particleBoxMask, openingPx):
+    """
+    Mask without legs and antennae: opened with an ellipse of ``openingPx`` diameter.
+
+    Parameters
+    ----------
+    particleBoxMask : numpy.ndarray
+        Particle mask (non-zero inside).
+    openingPx : int
+        Diameter of the opening ellipse [px]; None or <= 1: no opening.
+
+    Returns
+    -------
+    numpy.ndarray
+        Opened mask (uint8, 0/1).
+    """
+    mask = (particleBoxMask > 0).astype(np.uint8)
+    if openingPx and openingPx > 1:
+        kernel = cv2.getStructuringElement(
+            cv2.MORPH_ELLIPSE, (int(openingPx), int(openingPx))
+        )
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+    return mask
 
 
 def legFreeLength(particleBoxMask, openingPx, slope, allPieces=False):
@@ -692,7 +741,7 @@ def legFreeLength(particleBoxMask, openingPx, slope, allPieces=False):
     (`feretLength`). Over the frames of a track
     the wings are seen spread and folded; the median of this length is a measure of the
     size of the insect that does not depend on the body/wing split (see
-    ``config.insects.level3.legFreeToFWL``).
+    ``config.insects.level3.legFree.toFWL``).
 
     Parameters
     ----------
@@ -712,10 +761,5 @@ def legFreeLength(particleBoxMask, openingPx, slope, allPieces=False):
     float
         Length [mm]; NaN if nothing is left after the opening.
     """
-    mask = (particleBoxMask > 0).astype(np.uint8)
-    if openingPx and openingPx > 1:
-        kernel = cv2.getStructuringElement(
-            cv2.MORPH_ELLIPSE, (int(openingPx), int(openingPx))
-        )
-        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+    mask = legFreeMask(particleBoxMask, openingPx)
     return feretLength(mask, largestOnly=not allPieces) / slope * 1e-3

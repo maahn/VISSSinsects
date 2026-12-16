@@ -291,6 +291,11 @@ def test_feret_length_of_a_bar():
     mask[8:12, 5:35] = 255
     assert bodywing.feretLength(mask) == pytest.approx(np.hypot(29, 3) + 1)
     assert np.isnan(bodywing.feretLength(np.zeros((5, 5), np.uint8)))
+    # end points: opposite corners of the bar
+    p1, p2, length = bodywing.feretLine(mask)
+    assert length == pytest.approx(np.hypot(*(p1 - p2)) + 1)
+    assert sorted([p1[0], p2[0]]) == [5, 34]
+    assert bodywing.feretLine(np.zeros((5, 5), np.uint8)) is None
 
 
 def test_leg_free_length_ignores_legs():
