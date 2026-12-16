@@ -71,7 +71,7 @@ def main():
     m["procMinMatchedFramesJoin"] = c.fmt(ins.matching.minMatchedFramesJoin)
     m["procLegOpeningPx"] = c.fmt(ins.detection.legOpeningPx)
     m["procLegFreeToFWL"] = c.fmt(ins.level3.legFree.toFWL, 2)
-    m["procMinTrackFillPercent"] = c.fmt(100 * ins.level3.minTrackFill)
+    m["procMinTrackAdjacencyPercent"] = c.fmt(100 * ins.level3.minTrackAdjacency)
 
     # daily camera alignment (visssinsects.rotation)
     from visssinsects import rotation
@@ -145,7 +145,7 @@ def main():
     m["procDenseFalseDmaxMedian"] = c.fmt(
         insects.loc[inVol & insDense, "Dmax_median"].median(), 1
     )
-    # chains of raindrops left out at level 3 (track fill below minTrackFill)
+    # chains of raindrops left out at level 3 (track adjacency below minTrackAdjacency)
     chains = intervals["n_chains"].fillna(0)
     m["procNChains"] = c.fmt(chains.sum())
     m["procChainsDensePercent"] = c.fmt(100 * chains[dense].sum() / chains.sum())

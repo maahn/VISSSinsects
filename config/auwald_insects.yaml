@@ -443,12 +443,17 @@ insects:
       # leg-free object by > 3 % in 5 of the 115 frames (2 of the 32 largest manual FWL); without these insects
       # the factor is 1.57 (Dec 2026).
       toFWL: 1.56
-    # insects whose tracks are all seen in fewer than this share of the frames they span (level3.trackFill) are
-    # chains of different raindrops linked over gaps and are left out (counted as n_chains per interval). Track
-    # metrics of 12 days (Dec 2026, after the contour groups, which join neighbouring blurred drops into
-    # non-round particles): share of spanned frames with a detection, median 0.04 (90 % quantile 0.09) for the
-    # 265,000 tracks of drop-rich intervals, 1.0 (10 % quantile 0.85) for the sample insects of dry intervals.
-    # Smoothness (median change of velocity 6.8 vs 6.4 px/frame by day) does not separate them. 0.2 removes
-    # 96 % of the insects of drop-rich intervals, none of the dry-interval sample (3,584), 6 of the 567 sample
-    # insects in rain, and 3-7 % of the other dry-interval insects. null: keep all.
-    minTrackFill: 0.2
+    # insects whose tracks all have fewer than this share of their frames with a detection in an adjacent frame
+    # (level3.trackAdjacency; best track part in either camera) are chains of different raindrops linked over
+    # gaps and are left out (counted as n_chains per interval): a drop crosses the image within one frame, an
+    # insect is seen in runs of consecutive frames. Contour groups (Dec 2026) join neighbouring blurred drops
+    # into non-round particles that pass the round filter, and tracking links them over gaps up to maxFrameGap.
+    # Tracks with >= 7 frames of 12 days (Dec 2026; adjacency / share of spanned frames with a detection (fill)
+    # / longest run of consecutive frames): drop-rich intervals (118,000 tracks) median 0.14 / 0.04 / 2 frames,
+    # sample insects of dry intervals 1.00 / 1.00 / 37. Removed tracks at adjacency < 0.5 / fill < 0.2 /
+    # longest run < 5: drop-rich 94.9 / 97.5 / 94.6 %, sample tracks in dry intervals 0 / 25 / 5 of 7,075, in
+    # rain 0 / 5 / 1 of 1,096, other dry-interval tracks 146 / 651 / 1,206 of 23,482. The fill (used before)
+    # also removes insects seen in two short runs with a long gap; reversals of direction separate as well
+    # (37 % of the steps of matched chains vs 0 for insects) but need more choices (minimum step, hovering).
+    # Smoothness (change of velocity) does not separate them. null: keep all.
+    minTrackAdjacency: 0.5

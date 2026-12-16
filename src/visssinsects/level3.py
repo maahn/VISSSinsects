@@ -164,21 +164,58 @@ def trackFill(times, fps):
     """
     if len(times) == 0:
         return np.nan
-    seconds = (times - times.min()) / np.timedelta64(1, "ns") * 1e-9
-    frames = np.unique(np.round(seconds * fps))
+    frames = _frameNumbers(times, fps)
     return len(frames) / (frames[-1] + 1)
 
 
-def _trackFills(detections, fps):
+def trackAdjacency(times, fps):
     """
-    `trackFill` of every track part (``track_part``: one local track of one
-    interval; all detections without it).
+    Share of the frames of a track that have a detection in an adjacent frame.
+
+    A raindrop crosses the image within one frame, so a chain of different drops
+    linked over gaps consists of isolated frames, whereas an insect is seen in runs of
+    consecutive frames, also when it leaves the image briefly. Unlike `trackFill`, this
+    does not depend on the length of the gaps between the runs.
+
+    Parameters
+    ----------
+    times : numpy.ndarray of datetime64
+        Capture times of the detections (several detections of one frame count once).
+    fps : float
+        Frame rate [1/s].
+
+    Returns
+    -------
+    float
+        Frames with a detection in the previous or next frame / frames with a
+        detection; NaN without detections, 0 for a single frame.
+    """
+    if len(times) == 0:
+        return np.nan
+    frames = _frameNumbers(times, fps)
+    step = np.diff(frames) == 1
+    adjacent = np.zeros(len(frames), bool)
+    adjacent[1:] |= step
+    adjacent[:-1] |= step
+    return float(adjacent.mean())
+
+
+def _frameNumbers(times, fps):
+    """Distinct frame numbers (from the first detection) of capture times."""
+    seconds = (times - times.min()) / np.timedelta64(1, "ns") * 1e-9
+    return np.unique(np.round(seconds * fps))
+
+
+def _perPart(detections, fps, metric):
+    """
+    `metric` (`trackFill` or `trackAdjacency`) of every track part (``track_part``:
+    one local track of one interval; all detections without it).
     """
     times = detections["capture_time"].values
     if "track_part" not in detections:
-        return np.array([trackFill(times, fps)])
+        return np.array([metric(times, fps)])
     ids = detections["track_part"].values
-    return np.array([trackFill(times[ids == i], fps) for i in np.unique(ids)])
+    return np.array([metric(times[ids == i], fps) for i in np.unique(ids)])
 
 
 def insectFeatures(detections, nFrames, config, roles=None):
@@ -221,8 +258,9 @@ def insectFeatures(detections, nFrames, config, roles=None):
         frames, ``biomass_mg`` (from ``FWL``, NaN without),
         ``blur_median`` (of the sizing camera), ``blur_leader`` and
         ``blur_follower`` (median blur index of each camera, NaN if it did not see
-        the insect), ``size_camera`` (role of the sizing camera), ``track_fill``
-        (largest `trackFill` of its tracks in both cameras) and the quality flags
+        the insect), ``size_camera`` (role of the sizing camera), ``track_fill`` and
+        ``track_adjacency`` (largest `trackFill` and `trackAdjacency` of its tracks
+        in both cameras) and the quality flags
         ``enough_frames`` and ``sharp`` (sizing camera).
     """
     settings = config.insects.level3
@@ -268,7 +306,10 @@ def insectFeatures(detections, nFrames, config, roles=None):
         "blur_leader": perCamera.get("leader", np.nan),
         "blur_follower": perCamera.get("follower", np.nan),
         "size_camera": roles[best],
-        "track_fill": max(_trackFills(d, config.fps).max() for d in detections),
+        "track_fill": max(_perPart(d, config.fps, trackFill).max() for d in detections),
+        "track_adjacency": max(
+            _perPart(d, config.fps, trackAdjacency).max() for d in detections
+        ),
         "enough_frames": nFramesMax >= settings.minFramesLevel3,
         "sharp": bool(blur >= settings.minBlur),
     }
@@ -410,8 +451,8 @@ def insectTable(intervals, config):
     Returns
     -------
     pandas.DataFrame
-        One row per insect, see `processDay`. Chains of raindrops (``track_fill``
-        below ``config.insects.level3.minTrackFill``; None keeps all) are left out;
+        One row per insect, see `processDay`. Chains of raindrops (``track_adjacency``
+        below ``config.insects.level3.minTrackAdjacency``; None keeps all) are left out;
         their number per interval is in ``attrs["n_chains"]`` (pandas.Series).
     """
     result = []
@@ -440,10 +481,10 @@ def insectTable(intervals, config):
         table.attrs["n_chains"] = pd.Series(dtype=int)
         return table
     table = pd.DataFrame(result).sort_values(["interval_start", "start_time"])
-    minFill = config.insects.level3.get("minTrackFill")
+    minAdjacency = config.insects.level3.get("minTrackAdjacency")
     chain = (
-        (table["track_fill"] < minFill).values
-        if minFill
+        (table["track_adjacency"] < minAdjacency).values
+        if minAdjacency
         else np.zeros(len(table), bool)
     )
     nChains = table[chain].groupby("interval_start").size()
@@ -558,7 +599,7 @@ def processDay(config, day, skipExisting=False):
     ``n_frames_follower``, ``Dmax_max``, ``Dmax_median`` [mm], ``area_median`` [mm²],
     ``body_length`` [mm], ``FWL`` [mm], ``biomass_mg``, ``blur_median``,
     ``blur_leader``, ``blur_follower``, ``size_camera``, ``track_fill``,
-    ``enough_frames``, ``sharp``. See `insectFeatures`. Chains of raindrops are left
+    ``track_adjacency``, ``enough_frames``, ``sharp``. See `insectFeatures`. Chains of raindrops are left
     out (`insectTable`).
 
     The interval table (dimension ``interval``, all 144 of the day) holds per camera

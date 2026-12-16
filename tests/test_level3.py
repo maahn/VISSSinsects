@@ -164,6 +164,20 @@ def test_track_fill():
     assert np.isnan(level3.trackFill(np.array([], dtype="datetime64[ns]"), 140))
 
 
+def test_track_adjacency():
+    t0 = np.datetime64("2024-06-16T12:00:00", "ns")
+    step = np.timedelta64(round(1e9 / 140), "ns")
+    # two runs of 5 frames with a gap of 100 frames: low fill, but all adjacent
+    runs = t0 + np.concatenate([np.arange(5), 105 + np.arange(5)]) * step
+    assert level3.trackFill(runs, 140) < 0.2
+    assert level3.trackAdjacency(runs, 140) == pytest.approx(1.0)
+    # isolated drops, one pair of adjacent frames, a fragment twice in one frame
+    chain = t0 + np.array([0, 20, 20, 21, 60, 100]) * step
+    assert level3.trackAdjacency(chain, 140) == pytest.approx(2 / 5)
+    assert level3.trackAdjacency(t0 + np.array([0]) * step, 140) == 0.0
+    assert np.isnan(level3.trackAdjacency(np.array([], dtype="datetime64[ns]"), 140))
+
+
 def test_features_track_fill_per_part(config):
     # two parts of one camera far apart: the fill of the best part, not of the union
     det = detections([1.0] * 6, [1.0] * 6)
@@ -173,5 +187,6 @@ def test_features_track_fill_per_part(config):
     det["track_part"] = (("pid",), np.array([0, 0, 0, 1, 1, 1]))
     feat = level3.insectFeatures([det], [6], config)
     assert feat["track_fill"] == pytest.approx(1.0)
+    assert feat["track_adjacency"] == pytest.approx(1.0)
     del det["track_part"]
     assert level3.insectFeatures([det], [6], config)["track_fill"] < 0.01
