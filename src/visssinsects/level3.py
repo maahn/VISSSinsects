@@ -451,8 +451,9 @@ def insectTable(intervals, config):
     Returns
     -------
     pandas.DataFrame
-        One row per insect, see `processDay`. Chains of raindrops (``track_adjacency``
-        below ``config.insects.level3.minTrackAdjacency``; None keeps all) are left out;
+        One row per insect, see `processDay`. Chains of raindrops (at least 2 frames,
+        ``track_adjacency`` below ``config.insects.level3.minTrackAdjacency``; None
+        keeps all) are left out;
         their number per interval is in ``attrs["n_chains"]`` (pandas.Series).
     """
     result = []
@@ -481,9 +482,10 @@ def insectTable(intervals, config):
         table.attrs["n_chains"] = pd.Series(dtype=int)
         return table
     table = pd.DataFrame(result).sort_values(["interval_start", "start_time"])
+    # a single detection has no neighbour but is no chain
     minAdjacency = config.insects.level3.get("minTrackAdjacency")
     chain = (
-        (table["track_adjacency"] < minAdjacency).values
+        ((table["track_adjacency"] < minAdjacency) & (table["n_frames"] >= 2)).values
         if minAdjacency
         else np.zeros(len(table), bool)
     )

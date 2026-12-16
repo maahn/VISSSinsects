@@ -262,7 +262,7 @@ insects:
       # on it). The earlier example 20240616-095000-005 was sharp only in the leader. The
       # id changes with every detection run: find the insect by its start time.
       method:
-        insectId: 20240701-111000-153
+        insectId: 20240701-111000-004
         nTrackFrames: 8
         nPairs: 4
       # blur limits tested for the counts (0 = none); sharp = minBlur of level 3
@@ -455,5 +455,6 @@ insects:
     # rain 0 / 5 / 1 of 1,096, other dry-interval tracks 146 / 651 / 1,206 of 23,482. The fill (used before)
     # also removes insects seen in two short runs with a long gap; reversals of direction separate as well
     # (37 % of the steps of matched chains vs 0 for insects) but need more choices (minimum step, hovering).
-    # Smoothness (change of velocity) does not separate them. null: keep all.
+    # Smoothness (change of velocity) does not separate them. Single detections (no neighbour) are kept.
+    # null: keep all.
     minTrackAdjacency: 0.5
