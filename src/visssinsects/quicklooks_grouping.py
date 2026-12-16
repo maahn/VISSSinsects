@@ -44,6 +44,10 @@ IMAGE_SIZE = (1280, 1024)
 _BACKGROUND = 50
 
 
+# row marker: used in the analyses (green) or not (red)
+USED_COLOURS = {True: "#009E73", False: "#D55E00"}
+
+
 def quicklookFile(config, day):
     """File name of the grouping quicklook of a day."""
     base = config["pathQuicklooks"].format(
@@ -313,7 +317,18 @@ def createGroupingQuicklook(config, day, skipExisting=True, insectIds=None, fOut
     insects = pd.DataFrame()
     if os.path.isfile(l3):
         with xr.open_dataset(l3) as ds:
-            insects = ds.drop_dims("interval").to_dataframe().reset_index()
+            ds = ds.load()
+        insects = ds.drop_dims("interval").to_dataframe().reset_index()
+        if len(insects):
+            # insects used in the analyses (sample in the usable intervals)
+            from .analysis import addUsableFlags, analysisSample
+
+            intervals = ds[
+                [v for v in ds.data_vars if ds[v].dims == ("interval",)]
+            ].to_dataframe()
+            insects["used"] = analysisSample(
+                insects, addUsableFlags(intervals, config), config
+            )
     os.makedirs(os.path.dirname(fOut), exist_ok=True)
     if len(insects) == 0:
         fig = plt.figure(figsize=(6, 1))
@@ -350,7 +365,8 @@ def createGroupingQuicklook(config, day, skipExisting=True, insectIds=None, fOut
     fig.suptitle(
         "%s-%s-%s %s, %i of %i insects: flight path (coloured: track segments, grey: "
         "other detections within %g s) and crops (frame since start, red line: gap "
-        ">= %i frames)"
+        ">= %i frames). Left bar: green = used in the analyses (%i insects of the "
+        "day), red = not used"
         % (
             day[:4],
             day[4:6],
@@ -360,6 +376,7 @@ def createGroupingQuicklook(config, day, skipExisting=True, insectIds=None, fOut
             len(insects),
             settings.contextSeconds,
             settings.gapMarkFrames,
+            int(insects["used"].sum()),
         ),
         fontsize=9,
         x=0.005,
@@ -399,9 +416,21 @@ def createGroupingQuicklook(config, day, skipExisting=True, insectIds=None, fOut
 
         ax = fig.add_subplot(gs[r, 0])
         ax.axis("off")
+        used = bool(insect["used"])
+        colour = USED_COLOURS[used]
+        ax.add_patch(
+            plt.Rectangle(
+                (-0.04, -0.15),
+                0.06,
+                1.2,
+                color=colour,
+                transform=ax.transAxes,
+                clip_on=False,
+            )
+        )
         duration = (insect["end_time"] - insect["start_time"]) / pd.Timedelta(seconds=1)
         ax.text(
-            0,
+            0.06,
             1,
             "%s\n%s\n%i frames, %.2f s\n%s\n%s"
             % (
@@ -418,6 +447,16 @@ def createGroupingQuicklook(config, day, skipExisting=True, insectIds=None, fOut
             ),
             fontsize=6,
             va="top",
+            transform=ax.transAxes,
+        )
+        ax.text(
+            0.06,
+            0.05,
+            "USED in analyses" if used else "NOT USED",
+            fontsize=7,
+            fontweight="bold",
+            color=colour,
+            va="bottom",
             transform=ax.transAxes,
         )
         for c, role in enumerate(ROLES):
