@@ -143,6 +143,44 @@ def validLegFreeLengths(detections, config):
     return length[valid]
 
 
+def trackFill(times, fps):
+    """
+    Share of the frames spanned by a track in which it has a detection.
+
+    Parameters
+    ----------
+    times : numpy.ndarray of datetime64
+        Capture times of the detections (several detections of one frame count once).
+    fps : float
+        Frame rate [1/s].
+
+    Returns
+    -------
+    float
+        Frames with a detection / frames from the first to the last detection; NaN
+        without detections. An insect is seen in nearly every frame (median 1.0, 10 %
+        quantile 0.85 for the analysis sample), a chain of different raindrops linked
+        over gaps in a few percent of them.
+    """
+    if len(times) == 0:
+        return np.nan
+    seconds = (times - times.min()) / np.timedelta64(1, "ns") * 1e-9
+    frames = np.unique(np.round(seconds * fps))
+    return len(frames) / (frames[-1] + 1)
+
+
+def _trackFills(detections, fps):
+    """
+    `trackFill` of every track part (``track_part``: one local track of one
+    interval; all detections without it).
+    """
+    times = detections["capture_time"].values
+    if "track_part" not in detections:
+        return np.array([trackFill(times, fps)])
+    ids = detections["track_part"].values
+    return np.array([trackFill(times[ids == i], fps) for i in np.unique(ids)])
+
+
 def insectFeatures(detections, nFrames, config, roles=None):
     """
     Features of one insect from its detections in one or both cameras.
@@ -183,8 +221,9 @@ def insectFeatures(detections, nFrames, config, roles=None):
         frames, ``biomass_mg`` (from ``FWL``, NaN without),
         ``blur_median`` (of the sizing camera), ``blur_leader`` and
         ``blur_follower`` (median blur index of each camera, NaN if it did not see
-        the insect), ``size_camera`` (role of the sizing camera) and the quality
-        flags ``enough_frames`` and ``sharp`` (sizing camera).
+        the insect), ``size_camera`` (role of the sizing camera), ``track_fill``
+        (largest `trackFill` of its tracks in both cameras) and the quality flags
+        ``enough_frames`` and ``sharp`` (sizing camera).
     """
     settings = config.insects.level3
     # calibration slope in pixel per micrometre (VISSSlib convention)
@@ -229,6 +268,7 @@ def insectFeatures(detections, nFrames, config, roles=None):
         "blur_leader": perCamera.get("leader", np.nan),
         "blur_follower": perCamera.get("follower", np.nan),
         "size_camera": roles[best],
+        "track_fill": max(_trackFills(d, config.fps).max() for d in detections),
         "enough_frames": nFramesMax >= settings.minFramesLevel3,
         "sharp": bool(blur >= settings.minBlur),
     }
@@ -336,12 +376,14 @@ def _partDetections(parts, dats):
         return None, 0
     names = [v for v in _DETECTION_VARIABLES if all(v in dats[i] for i, _ in parts)]
     arrays = {name: [] for name in names}
+    arrays["track_part"] = []
     nFrames = 0
-    for interval, trackId in sorted(parts):
+    for k, (interval, trackId) in enumerate(sorted(parts)):
         dat = dats[interval]
         sel = dat["track_id"].values == trackId
         for name in names:
             arrays[name].append(dat[name].values[sel])
+        arrays["track_part"].append(np.full(int(sel.sum()), k))
         nFrames += int(dat["track_n_frames"].sel(track=trackId))
     sub = xr.Dataset(
         {name: (("pid",), np.concatenate(values)) for name, values in arrays.items()}
@@ -368,7 +410,9 @@ def insectTable(intervals, config):
     Returns
     -------
     pandas.DataFrame
-        One row per insect, see `processDay`.
+        One row per insect, see `processDay`. Chains of raindrops (``track_fill``
+        below ``config.insects.level3.minTrackFill``; None keeps all) are left out;
+        their number per interval is in ``attrs["n_chains"]`` (pandas.Series).
     """
     result = []
     for group in insectGroups(intervals):
@@ -392,13 +436,25 @@ def insectTable(intervals, config):
         )
         result.append(features)
     if len(result) == 0:
-        return pd.DataFrame()
+        table = pd.DataFrame()
+        table.attrs["n_chains"] = pd.Series(dtype=int)
+        return table
     table = pd.DataFrame(result).sort_values(["interval_start", "start_time"])
+    minFill = config.insects.level3.get("minTrackFill")
+    chain = (
+        (table["track_fill"] < minFill).values
+        if minFill
+        else np.zeros(len(table), bool)
+    )
+    nChains = table[chain].groupby("interval_start").size()
+    table = table[~chain].copy()
     number = table.groupby("interval_start").cumcount()
     table["insect_id"] = [
         f"{i:%Y%m%d-%H%M%S}-{n:03d}" for i, n in zip(table["interval_start"], number)
     ]
-    return table.reset_index(drop=True)
+    table = table.reset_index(drop=True)
+    table.attrs["n_chains"] = nChains
+    return table
 
 
 def insectGroups(intervals):
@@ -501,13 +557,15 @@ def processDay(config, day, skipExisting=False):
     ``n_frames`` (maximum over the cameras), ``n_frames_leader``,
     ``n_frames_follower``, ``Dmax_max``, ``Dmax_median`` [mm], ``area_median`` [mm²],
     ``body_length`` [mm], ``FWL`` [mm], ``biomass_mg``, ``blur_median``,
-    ``blur_leader``, ``blur_follower``, ``size_camera``, ``enough_frames``,
-    ``sharp``. See `insectFeatures`.
+    ``blur_leader``, ``blur_follower``, ``size_camera``, ``track_fill``,
+    ``enough_frames``, ``sharp``. See `insectFeatures`. Chains of raindrops are left
+    out (`insectTable`).
 
     The interval table (dimension ``interval``, all 144 of the day) holds per camera
     role the status (observed, no_video, failed, missing), the number of
     detections, of round ones and of raindrops, the rain flag, the
-    ``{role}_observed`` flags and ``n_insects``. See `intervalTable`.
+    ``{role}_observed`` flags, ``n_insects`` and ``n_chains`` (left-out chains of
+    raindrops). See `intervalTable`.
 
     Parameters
     ----------
@@ -536,6 +594,9 @@ def processDay(config, day, skipExisting=False):
         if len(insects)
         else 0
     ).astype(int)
+    observed["n_chains"] = (
+        insects.attrs["n_chains"].reindex(observed.index).fillna(0).astype(int)
+    )
     ds = _toDataset(insects, observed)
     os.makedirs(os.path.dirname(outName), exist_ok=True)
     ds.to_netcdf(outName + ".tmp")

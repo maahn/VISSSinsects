@@ -93,8 +93,12 @@ insects:
     # legs and antennae (2-3 px wide), keeps body and wings. Chosen with a blind manual check of 32 insects in 3-4
     # frames each (scripts/insect_size_sample.py, Dec 2026): median leg-free length over the frames against the
     # largest manual FWL of the insect, opening 3/4/5/6 px: rho 0.53/0.61/0.65/0.63, within 20 % (after the median
-    # ratio) 75/84/88/81 %. null: not computed.
-    legOpeningPx: 5
+    # ratio) 75/84/88/81 % (crops with the final erosion). Repeated on the detections with the final opening and
+    # contour groups, where the length spans all pieces (Dec 2026, same 32 insects found again by template
+    # matching): opening 5/6/7/8/9/10/11 px: rho 0.50/0.62/0.66/0.70/0.69/0.72/0.72, within 20 %
+    # 69/84/81/91/91/94/91 %, median frames per insect 38/38/38/36/36/34/33. 8 px: about as good as 10-11 px with
+    # fewer insects losing frames. null: not computed.
+    legOpeningPx: 8
     # geometric check of the forewing line (visssinsects.bodywing.checkFWLLine). The wing mask (insect mask minus
     # body) also holds legs, antennae and the blurred margin of the body; on 369 sharp detections of 3 days 75 % of
     # the legacy FWL lines failed at least one criterion: lines along legs/antennae are 1-2 px wide at the tip, lines
@@ -253,10 +257,12 @@ insects:
         trapMinCoverage: 0.5
         trapNBoot: 2000
         trapLateSeason: '2024-09-01'
-      # method figure: example insect (sharp, matched, 26 frames per camera, body/wing split works on it;
-      # on many small insects the grey-level split does not separate body and wings well)
+      # method figure: example insect, 1 July 2024 11:14:31.85 UTC (sharp in both cameras,
+      # median blur 635/875; 39 frames per camera, 37 matched pairs; body/wing split works
+      # on it). The earlier example 20240616-095000-005 was sharp only in the leader. The
+      # id changes with every detection run: find the insect by its start time.
       method:
-        insectId: 20240616-095000-005
+        insectId: 20240701-111000-153
         nTrackFrames: 8
         nPairs: 4
       # blur limits tested for the counts (0 = none); sharp = minBlur of level 3
@@ -426,6 +432,16 @@ insects:
       # leg-free length below this fraction of Dmax: a piece of leg tracked with the insect (0.4 % of the frames;
       # all 4 frames marked "incomplete" in the manual check)
       legPieceFraction: 0.35
-      # median leg-free length / FWL of the 32 insects of the manual check (median ratio; within 20 % for 88 %).
-      # Measured on crops made with the final erosion (finalOperation erode); to be recalibrated on the new detections.
-      toFWL: 1.58
+      # median leg-free length / FWL of the 32 insects of the manual check (median ratio), measured on the
+      # detections with the final opening and contour groups (Dec 2026, legOpeningPx 8: rho 0.70, within 20 %
+      # for 91 %). On the earlier crops with the final erosion it was 1.58 (5 px opening: rho 0.65, 88 %).
+      toFWL: 1.56
+    # insects whose tracks are all seen in fewer than this share of the frames they span (level3.trackFill) are
+    # chains of different raindrops linked over gaps and are left out (counted as n_chains per interval). Track
+    # metrics of 12 days (Dec 2026, after the contour groups, which join neighbouring blurred drops into
+    # non-round particles): share of spanned frames with a detection, median 0.04 (90 % quantile 0.09) for the
+    # 265,000 tracks of drop-rich intervals, 1.0 (10 % quantile 0.85) for the sample insects of dry intervals.
+    # Smoothness (median change of velocity 6.8 vs 6.4 px/frame by day) does not separate them. 0.2 removes
+    # 96 % of the insects of drop-rich intervals, none of the dry-interval sample (3,584), 6 of the 567 sample
+    # insects in rain, and 3-7 % of the other dry-interval insects. null: keep all.
+    minTrackFill: 0.2

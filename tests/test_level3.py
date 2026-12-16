@@ -150,3 +150,28 @@ def test_legfree_missing_variable_gives_nan(legfreeConfig):
     feat = level3.insectFeatures([detections([2.0, 3.0], [1.0, 1.0])], [2], cfg)
     assert np.isnan(feat["FWL"]) and np.isnan(feat["biomass_mg"])
     assert feat["FWL_split"] == 3.0
+
+
+def test_track_fill():
+    t0 = np.datetime64("2024-06-16T12:00:00", "ns")
+    step = np.timedelta64(round(1e9 / 140), "ns")
+    # every frame, a fragment twice in one frame
+    every = t0 + np.array([0, 1, 1, 2, 3]) * step
+    assert level3.trackFill(every, 140) == pytest.approx(1.0)
+    # 3 of 101 frames: a chain over gaps
+    sparse = t0 + np.array([0, 40, 100]) * step
+    assert level3.trackFill(sparse, 140) == pytest.approx(3 / 101)
+    assert np.isnan(level3.trackFill(np.array([], dtype="datetime64[ns]"), 140))
+
+
+def test_features_track_fill_per_part(config):
+    # two parts of one camera far apart: the fill of the best part, not of the union
+    det = detections([1.0] * 6, [1.0] * 6)
+    times = det["capture_time"].values.copy()
+    times[3:] += np.timedelta64(10, "s")
+    det["capture_time"] = (("pid",), times)
+    det["track_part"] = (("pid",), np.array([0, 0, 0, 1, 1, 1]))
+    feat = level3.insectFeatures([det], [6], config)
+    assert feat["track_fill"] == pytest.approx(1.0)
+    del det["track_part"]
+    assert level3.insectFeatures([det], [6], config)["track_fill"] < 0.01
