@@ -435,6 +435,13 @@ insects:
       # median leg-free length / FWL of the 32 insects of the manual check (median ratio), measured on the
       # detections with the final opening and contour groups (Dec 2026, legOpeningPx 8: rho 0.70, within 20 %
       # for 91 %). On the earlier crops with the final erosion it was 1.58 (5 px opening: rho 0.65, 88 %).
+      # Statistic over the frames (same 32 insects, 8 px): median / 60 / 75 / 90 % percentile / maximum: rho
+      # 0.70/0.64/0.58/0.50/0.38, within 20 % 91/88/75/75/66 %; from 5 random frames instead of all
+      # 1.00/1.00/0.98/0.95/0.90 of the value. The upper tail holds frames with leg or antenna pieces that survive
+      # the opening and blurred margins, so the median is used (unlike the body length, whose frame-to-frame
+      # variation is mostly projection). The manual FWL was measured on the old crops, which cut through the
+      # leg-free object by > 3 % in 5 of the 115 frames (2 of the 32 largest manual FWL); without these insects
+      # the factor is 1.57 (Dec 2026).
       toFWL: 1.56
     # insects whose tracks are all seen in fewer than this share of the frames they span (level3.trackFill) are
     # chains of different raindrops linked over gaps and are left out (counted as n_chains per interval). Track

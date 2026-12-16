@@ -66,10 +66,12 @@ step after step for all days.
   canopy: its wind and the onset of its rain are not those at the VISSS.
 - Tracking uses frame gap, position and size (Hungarian assignment), no Kalman filter, because
   flight paths are random.
-- Forewing length (FWL) and the dry mass from it are **weak measures**. The 90th percentile
-  over the frames is used (the maximum picks outliers). A geometric check of the FWL line is
-  implemented but disabled: the "wing" mask is mostly legs, antennae and blur halo. A better
-  wing definition would be needed.
+- Forewing length (FWL) and the dry mass from it are **weak measures**. The forewing line
+  of the body/wing split follows legs or the abdomen (blind manual check), so the FWL is
+  the median leg-free length over the frames (8 px opening) divided by a factor calibrated
+  on 32 manually measured insects (`insects.level3.legFree`). The median agrees best with
+  the manual FWL; upper percentiles and the maximum pick leg pieces and blur. The body
+  length uses the 90th percentile.
 - Spearman correlations; binned medians instead of linear fits on non-linear relations.
 - Daily rates are autocorrelated: the bands of the diel cycles are moving-block bootstrap intervals
   of whole days (`analysis.bootstrap`), not standard errors.
