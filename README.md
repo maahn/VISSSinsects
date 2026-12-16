@@ -35,6 +35,14 @@ Requires [VISSSlib](https://github.com/maahn/VISSSlib) from its main branch, com
 - `overleaf/`: the paper (separate git repository synced with Overleaf; ignored here)
 - `AI.md`: pipeline notes and analysis decisions
 
+## Acknowledgements
+
+The insect processing goes back to the original code by Freya I. Addison: the screening of
+the videos, the detection of insects with the separation of body and wings, the grouping of
+detections and the matching of the two cameras, the forewing length and dry mass of each
+insect, and the comparison with the Malaise trap and the weather station. This package
+reimplements her processing chain on top of VISSSlib and was checked against her results.
+
 ## License
 
 GNU General Public License v3.0 or later, see [LICENSE](LICENSE).
