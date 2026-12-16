@@ -262,7 +262,7 @@ insects:
       # on it). The earlier example 20240616-095000-005 was sharp only in the leader. The
       # id changes with every detection run: find the insect by its start time.
       method:
-        insectId: 20240701-111000-004
+        insectId: 20240701-111000-153
         nTrackFrames: 8
         nPairs: 4
       # blur limits tested for the counts (0 = none); sharp = minBlur of level 3
