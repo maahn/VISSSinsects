@@ -247,6 +247,14 @@ def composite(ax, events, classes, counts, intervals, cfg, level, prefix):
                 zorder=2,
             )
             kind = "Control" if ctrlCurve else ""
+            # range of the medians after the onset (from the onset bin, from 30 min)
+            for start, word in ((0, "FromZero"), (30, "FromThirty")):
+                after = median[show][show >= start]
+                for stat in ("Min", "Max"):
+                    value = after.min() if stat == "Min" else after.max()
+                    macros[f"rain{prefix}Bin{kind}{short}{word}{stat}"] = common.fmt(
+                        value, 1
+                    )
             for b, word in BIN_WORDS.items():
                 if b in show:
                     macros[f"rain{prefix}Bin{kind}{short}{word}"] = common.fmt(
