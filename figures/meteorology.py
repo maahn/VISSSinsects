@@ -76,6 +76,12 @@ def main():
             0.03, 0.97, "\n".join(texts), transform=ax.transAxes, va="top", fontsize=7
         )
         ax.set_xlabel(label)
+        if col == "precipitation_h":
+            # many dry days: linear up to one 10-min interval, logarithmic above
+            ax.set_xscale("symlog", linthresh=1 / 6, linscale=0.4)
+            ax.set_xticks([0, 0.2, 0.5, 1, 2, 5])
+            ax.set_xticklabels(["0", "0.2", "0.5", "1", "2", "5"])
+            ax.xaxis.set_minor_locator(plt.NullLocator())
         ax.set_ylabel("Insects per hour")
         ax.set_yscale("log")
         common.plainLogTicks(ax, "y")
