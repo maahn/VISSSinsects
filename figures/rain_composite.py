@@ -105,10 +105,18 @@ BIN_WORDS = {
 }
 
 
-def binnedMean(binned, cls):
-    """Mean, SE and number of events per bin of one class."""
-    g = binned[binned["class"] == cls].groupby("bin_start")
-    return g["relative"].mean(), g["relative"].sem(), g["relative"].count(), g
+def binnedMedian(binned, cls, nResample, level):
+    """
+    Median over events per bin of one class, its bootstrap interval and the number of
+    events.
+
+    The relative rate of an event in a bin is a ratio of small counts, so the median
+    takes few distinct values (0, 0.5, 1, ...); the mean is dominated by single events.
+    """
+    g = binned[binned["class"] == cls].groupby("bin_start")["relative"]
+    stats = g.apply(lambda v: analysis.medianInterval(v, nResample, level))
+    median = stats.map(lambda s: s[0])
+    return median, stats.map(lambda s: s[1]), stats.map(lambda s: s[2]), g.count()
 
 
 def relativeRates(events, counts, intervals, cfg, baselineLagsMin, windowMin):
@@ -215,13 +223,13 @@ def composite(ax, events, classes, counts, intervals, cfg, level, prefix):
             nEv["observed_fraction"].mean() * 100
         )
         for data, ctrlCurve in ((binned, False), (ctrlBinned, True)):
-            mean, se, n, g = binnedMean(data, cls)
+            median, lo, hi, n = binnedMedian(data, cls, cfg.controlNResample, level)
             show = n[n >= cfg.minEvents].index
             x = show + half
             nUsed = (used["class"] == cls).sum()
             ax.plot(
                 x,
-                mean[show],
+                median[show],
                 "o--" if ctrlCurve else "o-",
                 ms=3,
                 color=col,
@@ -231,8 +239,8 @@ def composite(ax, events, classes, counts, intervals, cfg, level, prefix):
             )
             ax.fill_between(
                 x,
-                (mean - se)[show],
-                (mean + se)[show],
+                lo[show],
+                hi[show],
                 color=col,
                 alpha=0.1 if ctrlCurve else 0.25,
                 lw=0,
@@ -242,7 +250,7 @@ def composite(ax, events, classes, counts, intervals, cfg, level, prefix):
             for b, word in BIN_WORDS.items():
                 if b in show:
                     macros[f"rain{prefix}Bin{kind}{short}{word}"] = common.fmt(
-                        mean[b], 2
+                        median[b], 2
                     )
             if ctrlCurve:
                 continue
@@ -285,8 +293,9 @@ def composite(ax, events, classes, counts, intervals, cfg, level, prefix):
         macros[f"rain{prefix}Onset{short}NUp"] = common.fmt((zero > 1).sum())
         macros[f"rain{prefix}Onset{short}N"] = common.fmt(len(zero))
         macros[f"rain{prefix}Onset{short}Max"] = common.fmt(zero.max(), 0)
-        print(f"   bins {binnedMean(binned, cls)[0].round(2).to_dict()}")
-        print(f"   control {binnedMean(ctrlBinned, cls)[0].round(2).to_dict()}")
+        for name, data in (("bins", binned), ("control", ctrlBinned)):
+            median = binnedMedian(data, cls, cfg.controlNResample, level)[0]
+            print(f"   {name} {median.round(2).to_dict()}")
     ax.axvline(0, color="0.4", lw=0.8)
     ax.axhline(1, color="0.5", lw=0.6)
     ax.axvspan(
@@ -365,7 +374,7 @@ def main():
     axes[0].set_ylim(0, cfg.figureMaxRelative)
     for ax in axes:
         ax.legend(loc="upper left", fontsize=6, ncol=2)
-    axes[0].set_ylabel("Insect rate / pre-onset baseline")
+    axes[0].set_ylabel("Insect rate / pre-onset baseline\n(median over events)")
     for ax, letter in zip(axes, "ab"):
         common.panelLabel(ax, letter)
     common.saveFigure(fig, NAME)

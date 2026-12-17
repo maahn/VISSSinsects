@@ -1186,6 +1186,33 @@ def medianRatioInterval(values, control, nResample, level=95, seed=0):
     return float(np.median(values) / np.median(control)), float(lo), float(hi)
 
 
+def medianInterval(values, nResample, level=95, seed=0):
+    """
+    Median with a bootstrap percentile interval (resampling with replacement).
+
+    Parameters
+    ----------
+    values : array-like
+        Values, e.g. one per rain event.
+    nResample : int
+        Number of resamples.
+    level : float, optional
+        Confidence level [%] of the percentile interval.
+    seed : int, optional
+        Random seed.
+
+    Returns
+    -------
+    tuple of float
+        Median, lower and upper end of the interval.
+    """
+    values = np.asarray(values, float)
+    rng = np.random.default_rng(seed)
+    m = np.median(rng.choice(values, (nResample, len(values))), axis=1)
+    lo, hi = np.percentile(m, [(100 - level) / 2, (100 + level) / 2])
+    return float(np.median(values)), float(lo), float(hi)
+
+
 def dailyCoverage(intervals):
     """
     Daily (UTC) data coverage and rain share.
