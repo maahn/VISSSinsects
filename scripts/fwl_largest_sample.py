@@ -130,6 +130,14 @@ def main():
     parser.add_argument("--cache", default=None, help="pickle of loadSeason")
     parser.add_argument("--max-frames", type=int, default=40)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--append-largest",
+        type=int,
+        default=0,
+        help="instead: add N insects drawn from the --top largest FWL of the pool to "
+        "an existing set in OUTDIR/KEYFILE (N positional is ignored)",
+    )
+    parser.add_argument("--top", type=int, default=30)
     args = parser.parse_args()
     config = cfgModule.readSettings(args.config)
     if args.cache:
@@ -146,6 +154,23 @@ def main():
     )
     pool &= (insects["n_legfree"] >= 5).values & np.isfinite(insects["FWL"]).values
     pool[old] = False
+    if args.append_largest:
+        with open(os.path.join(args.outdir, "insects.json")) as fh:
+            pagesOld = json.load(fh)
+        keyOld = pd.read_parquet(args.keyfile)
+        pool &= ~insects["insect_id"].isin(keyOld["insect_id"]).values
+        top = insects[pool]["FWL"].nlargest(args.top).index
+        new = list(rng.choice(top, args.append_largest, replace=False))
+        write(
+            config,
+            insects,
+            [("large", i) for i in new],
+            args,
+            len(pagesOld),
+            pagesOld,
+            keyOld,
+        )
+        return
     cand = insects[pool]
     logF = np.log(cand["FWL"])
     edges = np.quantile(logF, [0.01, 0.99])
@@ -159,12 +184,15 @@ def main():
         new += list(rng.choice(idx, min(k, len(idx)), replace=False))
     chosen = [("old", i) for i in old] + [("new", i) for i in new]
     order = rng.permutation(len(chosen))
+    write(config, insects, [chosen[k] for k in order], args, 0, [], None)
 
+
+def write(config, insects, chosen, args, start, pages, keyOld):
+    """Sheets, insects.json and key of the chosen insects, numbered after ``start``."""
     os.makedirs(args.outdir, exist_ok=True)
-    archives, pages, keys = {}, [], []
+    archives, keys = {}, []
     mmPerPx = 1e-3 / config.calibration.slope
-    for n, k in enumerate(order):
-        origin, i = chosen[k]
+    for n, (origin, i) in enumerate(chosen, start=start):
         ins = insects.loc[i]
         f = frames(config, ins, args.max_frames)
         img, boxes = sheet(f, archives)
@@ -193,7 +221,10 @@ def main():
         print(sid, origin, ins["insect_id"], len(f), "frames")
     with open(os.path.join(args.outdir, "insects.json"), "w") as fh:
         json.dump(pages, fh)
-    pd.DataFrame(keys).to_parquet(args.keyfile)
+    keys = pd.DataFrame(keys)
+    if keyOld is not None:
+        keys = pd.concat([keyOld, keys], ignore_index=True)
+    keys.to_parquet(args.keyfile)
 
 
 if __name__ == "__main__":
