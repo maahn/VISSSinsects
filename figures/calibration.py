@@ -1,7 +1,8 @@
 """
 Calibration of the forewing length (FWL) with manual measurements.
 
-For each of the insects measured by hand (``insects.ancillary.fwlManual``), the valid
+For each of the insects measured by hand (``insects.ancillary.fwlManual``: the largest
+forewing over the frames of the track, see data/manual/README.md), the valid
 leg-free lengths of its frames are read from the Level 2 track files of the camera that
 Level 3 sizes it with, exactly as in Level 3 (`level3.validLegFreeLengths`).
 
@@ -120,9 +121,9 @@ def main():
         1, 2, figsize=(common.WIDTH, 3.1), gridspec_kw=dict(wspace=0.3)
     )
     # (a) estimated against manual FWL
-    hi = 1.1 * max(ins.manual.max(), (q[0.75] / toFWL).max())
-    lim = (0.8, hi)
-    x = np.linspace(*lim, 10)
+    vals = np.concatenate([ins.manual, q[0.25] / toFWL, q[0.75] / toFWL])
+    lim = (0.8 * vals.min(), 1.25 * vals.max())
+    x = np.geomspace(*lim, 10)
     a.fill_between(
         x,
         x / (1 + WITHIN),
@@ -146,6 +147,8 @@ def main():
     a.set(
         xlim=lim,
         ylim=lim,
+        xscale="log",
+        yscale="log",
         aspect="equal",
         xlabel="manual FWL (mm)",
         ylabel=f"median leg-free length / {toFWL:.2f} (mm)",
@@ -161,6 +164,7 @@ def main():
         fontsize=7,
     )
     a.legend(loc="upper left", fontsize=7)
+    common.plainLogTicks(a)
     common.panelLabel(a, "a")
 
     # (b) leg-free length of each frame / manual FWL, each insect weighted equally
@@ -187,7 +191,10 @@ def main():
         "calibration",
         {
             "calibNInsects": common.fmt(len(ins)),
-            "calibNManualFrames": common.fmt(int(manual.fwl_mm.notna().sum())),
+            "calibFactor": common.fmt(factor, 2),
+            "calibMedianFramesShown": common.fmt(
+                float(manual.groupby("insect").n_frames_shown.first().median())
+            ),
             "calibNFrames": common.fmt(len(frames)),
             "calibMedianFrames": common.fmt(float(ins.n.median())),
             "calibRho": common.fmt(rho, 2),

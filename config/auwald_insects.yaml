@@ -120,8 +120,9 @@ insects:
     # the crane time stamps mark the end of the 10-min interval (best match with the VISSS raindrops)
     weatherStampAtEnd: true
     solarTimes: data/ancillary/2024SolarTimesLeipzig.csv
-    # manual FWL of 32 insects (data/manual/README.md): calibration of level3.legFree.toFWL, figures/calibration.py
-    fwlManual: data/manual/fwl_manual.csv
+    # largest manual FWL of 103 insects (data/manual/README.md): calibration of level3.legFree.toFWL,
+    # figures/calibration.py
+    fwlManual: data/manual/fwl_largest.csv
   # Rain per 10-min interval (visssinsects.rain). Round detections are not only raindrops: round or defocused
   # insects that look round make up 3-6 % of the detections on dry days, so dry intervals with many insects have
   # many round detections (90 % quantile 49 per interval). A raindrop crosses the image within one frame, a round
@@ -444,7 +445,14 @@ insects:
       # variation is mostly projection). The manual FWL was measured on the old crops, which cut through the
       # leg-free object by > 3 % in 5 of the 115 frames (2 of the 32 largest manual FWL); without these insects
       # the factor is 1.57 (Dec 2026).
-      toFWL: 1.56
+      # Recalibrated (17 Dec 2026) with 103 insects: the 32 above, 68 sharp insects of the analysis sample drawn
+      # evenly over log FWL and 3 very large ones (scripts/fwl_largest_sample.py). All valid frames (at most 40)
+      # were shown and the forewing measured in the frame where it looked longest (data/manual/fwl_largest.csv).
+      # Median ratio 1.49 (without the 3 large: 1.49), rho 0.85, within 20 % for 71 % (32 old: 88 %, 68 new:
+      # 62 %, mostly small insects). Ratio by manual FWL <1/1-1.5/1.5-2/2-3/>3 mm: 1.40/1.47/1.50/1.41/1.67
+      # (rho with FWL 0.23): a single factor is kept. The new largest FWL of the 32 old insects is 1.02 times
+      # the largest of their 3-4 random frames (rho 0.82). The crane fly (m102) has ratio 2.6 (long legs).
+      toFWL: 1.49
     # insects whose tracks all have fewer than this share of their frames with a detection in an adjacent frame
     # (level3.trackAdjacency; best track part in either camera) are chains of different raindrops linked over
     # gaps and are left out (counted as n_chains per interval): a drop crosses the image within one frame, an
