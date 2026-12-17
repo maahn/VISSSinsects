@@ -224,6 +224,16 @@ def main():
     macros["malCountRhoCoverage"] = common.fmt(r[0], 2)
     macros["malCountPCoverage"] = common.fmtP(r[1])
     macros["malCountNCoverage"] = common.fmt(r[2])
+    # summer weeks alone (before the late season): without the autumn decrease
+    summer = weekly[
+        weekly["start"].dt.tz_localize(None) < pd.Timestamp(cfg.trapLateSeason)
+    ]
+    r = analysis.spearmanSeries(
+        summer["malaise_mg_per_h"], summer["biomass_mg_per_h"], maxLag
+    )
+    macros["malSummerBiomassRho"] = common.fmt(r[0], 2)
+    macros["malSummerBiomassP"] = common.fmtP(r[1])
+    macros["malSummerBiomassN"] = common.fmt(r[2])
     # per-sample coverage as a table of macros (sample number written as letters)
     macros["malCoveragePerSample"] = ", ".join(
         f"{int(r.sample)}: {r.coverage_all * 100:.0f}\\%" for r in weekly.itertuples()
