@@ -67,6 +67,8 @@ def trapRateMacros(config, insects, intervals, weekly):
         "malTrapRtwo": common.fmt(day["r2"], 2),
         "malTrapRtwoNight": common.fmt(both["r2"], 2),
         "malTrapNightSharePercent": common.fmt(100 * Xn.sum() / (Xd + Xn).sum()),
+        "malTrapRatioMin": common.fmt(day["ratio"].min(), 2),
+        "malTrapRatioMax": common.fmt(day["ratio"].max(), 2),
         "malTrapRatioEarlyMin": common.fmt(day["ratio"][~late].min(), 2),
         "malTrapRatioEarlyMax": common.fmt(day["ratio"][~late].max(), 2),
         "malTrapRatioLateMin": common.fmt(day["ratio"][late].min(), 2),
