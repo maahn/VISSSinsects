@@ -120,6 +120,8 @@ insects:
     # the crane time stamps mark the end of the 10-min interval (best match with the VISSS raindrops)
     weatherStampAtEnd: true
     solarTimes: data/ancillary/2024SolarTimesLeipzig.csv
+    # manual FWL of 32 insects (data/manual/README.md): calibration of level3.legFree.toFWL, figures/calibration.py
+    fwlManual: data/manual/fwl_manual.csv
   # Rain per 10-min interval (visssinsects.rain). Round detections are not only raindrops: round or defocused
   # insects that look round make up 3-6 % of the detections on dry days, so dry intervals with many insects have
   # many round detections (90 % quantile 49 per interval). A raindrop crosses the image within one frame, a round

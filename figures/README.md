@@ -33,3 +33,4 @@ Common choices (see also `AI.md`):
 | `malaise.py` | per Malaise sample: VISSS daytime rate (count per h, FWL biomass per h) vs Malaise biomass per h; (a) time series, (b) scatter log-log with Spearman rho; coverage of each sample as numbers. |
 | `malaise_hourly.py` | the hourly Malaise samples 11-14 June vs VISSS rate in the same hours (all hours, day and night marked). |
 | `climate.py` | season overview: daily T min/mean/max, daily rain, VISSS data coverage per day (usable fraction, and rain-flag share); the gaps cluster in rain. |
+| `calibration.py` | FWL calibration with the manual measurements (`insects.ancillary.fwlManual`, data/manual): (a) median leg-free length / `legFree.toFWL` vs manual FWL per insect, (b) leg-free length of each frame / manual FWL (each insect weighted equally) with the factor. Reads the Level 2 track files directly (per-frame values) and warns if the median differs from Level 3 or the calibrated factor from `toFWL`. |
