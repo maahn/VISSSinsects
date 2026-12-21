@@ -9,10 +9,10 @@ motion model (Kalman filter) is used. Detections are processed frame by frame:
 2. An object continues an open track if the track was last seen at most
    ``maxFrameGap`` frames earlier (frames are 1/fps apart, the time is taken from
    ``capture_time``) and the two positions are compatible: the centroid distance must
-   not exceed ``min(maxJumpPx * gap, maxDriftPx)``.
+   not exceed ``maxDriftPx``, whatever the gap.
 3. If several objects share a frame or several tracks are open, the objects are assigned
    to the open tracks with the Hungarian algorithm. The cost of a pair is the centroid
-   distance relative to the allowed distance, plus the dissimilarity of the sizes
+   distance relative to ``maxDriftPx``, plus the dissimilarity of the sizes
    ``sizeWeight * |log(area1 / area2)|``, plus a penalty ``gapWeight`` that grows
    linearly with the gap. Pairs with a cost above ``maxCost`` cannot be assigned.
 4. Objects without an assigned track start a new track.
@@ -137,10 +137,9 @@ def pairCost(
     areaA,
     areaB,
     maxFrameGap,
-    maxJumpPx,
+    maxDriftPx,
     sizeWeight,
     maxCost,
-    maxDriftPx=None,
     gapWeight=0.0,
 ):
     """
@@ -154,30 +153,27 @@ def pairCost(
         Time between the two objects [frames].
     areaA, areaB : array-like
         Areas of the two objects (only the ratio is used).
-    maxFrameGap, maxJumpPx, sizeWeight, maxCost, maxDriftPx, gapWeight
+    maxFrameGap, maxDriftPx, sizeWeight, maxCost, gapWeight
         See `assignTracks`.
 
     Returns
     -------
     numpy.ndarray
-        ``dist / allowed + sizeWeight * |log(areaA / areaB)| + gapWeight * (gap - 1) /
-        maxFrameGap`` where ``allowed = min(maxJumpPx * gap, maxDriftPx)`` (gap at least
-        1). Pairs further apart than ``allowed`` get ``maxCost + 1``.
+        ``dist / maxDriftPx + sizeWeight * |log(areaA / areaB)| + gapWeight * (gap - 1)
+        / maxFrameGap`` (gap at least 1). Pairs further apart than ``maxDriftPx`` get
+        ``maxCost + 1``.
     """
     nGap = np.maximum(np.asarray(gap, dtype=float), 1.0)
-    allowed = maxJumpPx * nGap
-    if maxDriftPx is not None:
-        allowed = np.minimum(allowed, maxDriftPx)
     with np.errstate(divide="ignore", invalid="ignore"):
         sizeDiff = np.abs(np.log(np.asarray(areaA, float) / np.asarray(areaB, float)))
     sizeDiff = np.where(np.isfinite(sizeDiff), sizeDiff, 0.0)
     cost = (
-        dist / allowed
+        dist / maxDriftPx
         + sizeWeight * sizeDiff
         + gapWeight * (nGap - 1.0) / max(maxFrameGap, 1.0)
     )
     # impossible pairs get a cost above the limit, so they are never kept
-    return np.where(dist > allowed, maxCost + 1.0, cost)
+    return np.where(dist > maxDriftPx, maxCost + 1.0, cost)
 
 
 def assignTracks(
@@ -186,10 +182,9 @@ def assignTracks(
     area,
     fps,
     maxFrameGap,
-    maxJumpPx,
+    maxDriftPx,
     sizeWeight,
     maxCost,
-    maxDriftPx=None,
     gapWeight=0.0,
     bbox=None,
     mergeDistancePx=None,
@@ -209,15 +204,13 @@ def assignTracks(
         Frame rate [Hz].
     maxFrameGap : float
         Maximum number of frames between two detections of a track.
-    maxJumpPx : float
-        Largest plausible displacement of the centroid per frame [px].
+    maxDriftPx : float
+        Maximum displacement of the centroid between two detections of a track, whatever
+        the gap [px].
     sizeWeight : float
         Weight of ``|log(area1 / area2)|`` in the cost.
     maxCost : float
         Pairs with a larger cost start a new track.
-    maxDriftPx : float, optional
-        Upper limit of the allowed displacement whatever the gap [px] (default: only
-        ``maxJumpPx * gap``).
     gapWeight : float, optional
         Cost added for a gap of ``maxFrameGap`` frames (grows linearly from 0 at one
         frame), so that a track seen recently is preferred over an old one.
@@ -282,10 +275,9 @@ def assignTracks(
                 gArea[:, None],
                 np.array(lastArea)[openTracks][None, :],
                 maxFrameGap,
-                maxJumpPx,
+                maxDriftPx,
                 sizeWeight,
                 maxCost,
-                maxDriftPx,
                 gapWeight,
             )
             rows, cols = linear_sum_assignment(cost)
@@ -487,10 +479,9 @@ def trackDataset(dat, config, role="camera", stamp="00000000-000000"):
         dat["area"].values,
         config.fps,
         settings.maxFrameGap,
-        settings.maxJumpPx,
+        settings.maxDriftPx,
         settings.sizeWeight,
         settings.maxCost,
-        maxDriftPx=settings.get("maxDriftPx"),
         gapWeight=settings.get("gapWeight", 0.0),
         bbox=bbox,
         mergeDistancePx=merge,
@@ -682,10 +673,9 @@ def stitchPair(endsA, endsB, config):
         endsA["area1"].values[:, None],
         endsB["area0"].values[None, :],
         p.maxFrameGap,
-        p.maxJumpPx,
+        p.maxDriftPx,
         p.sizeWeight,
         p.maxCost,
-        p.get("maxDriftPx"),
         p.get("gapWeight", 0.0),
     )
     # only tracks that continue over the file boundary: later, and within the gap

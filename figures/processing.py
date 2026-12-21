@@ -61,7 +61,6 @@ def main():
     tr = ins.tracking
     m["procMaxFrameGap"] = c.fmt(tr.maxFrameGap)
     m["procMaxFrameGapS"] = c.fmt(tr.maxFrameGap / 140, 1)
-    m["procMaxJumpPx"] = c.fmt(tr.maxJumpPx)
     m["procMaxDriftPx"] = c.fmt(tr.maxDriftPx)
     m["procMergeDistancePx"] = c.fmt(tr.mergeDistancePx)
     m["procMinFrames"] = c.fmt(ins.level3.minFramesLevel3)

@@ -14,7 +14,6 @@ T0 = np.datetime64("2024-06-16T12:00:00", "ns")
 LONG = dict(
     fps=FPS,
     maxFrameGap=140,
-    maxJumpPx=200,
     sizeWeight=0.25,
     maxCost=1.0,
     maxDriftPx=150,
@@ -60,11 +59,10 @@ def test_long_gap_needs_compatible_position():
     assert list(trackLong([0, 140], xy(0), [400.0] * 2)) == [0, 0]
 
 
-def test_drift_cap_applies_to_short_gaps_too():
-    xy = [[0, 0], [400, 0]]
-    # without the cap 200 px * 4 frames would allow 800 px
-    assert list(trackLong([0, 4], xy, [400.0] * 2)) == [0, 1]
-    assert list(trackLong([0, 4], xy, [400.0] * 2, maxDriftPx=None)) == [0, 0]
+def test_maximum_displacement_does_not_grow_with_the_gap():
+    for gap in (1, 4):
+        assert list(trackLong([0, gap], [[0, 0], [160, 0]], [400.0] * 2)) == [0, 1]
+        assert list(trackLong([0, gap], [[0, 0], [100, 0]], [400.0] * 2)) == [0, 0]
 
 
 def test_recently_seen_track_preferred_over_old_one():

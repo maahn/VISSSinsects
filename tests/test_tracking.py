@@ -7,7 +7,7 @@ import pytest
 from visssinsects import tracking
 
 FPS = 140.0
-PARAMS = dict(fps=FPS, maxFrameGap=5, maxJumpPx=200, sizeWeight=0.25, maxCost=1.0)
+PARAMS = dict(fps=FPS, maxFrameGap=5, maxDriftPx=200, sizeWeight=0.25, maxCost=1.0)
 T0 = np.datetime64("2024-06-16T12:00:00", "ns")
 
 
@@ -21,9 +21,9 @@ def track(frames, xy, area):
 
 
 def test_single_insect_with_gap():
-    # gap of 4 frames (<= 5) is bridged, even with a big jump of the centroid
+    # gap of 4 frames (<= 5) is bridged, if the jump is within maxDriftPx
     frames = [0, 1, 2, 6, 7, 8]
-    xy = [[100, 100], [110, 105], [120, 110], [300, 400], [310, 400], [320, 410]]
+    xy = [[100, 100], [110, 105], [120, 110], [220, 240], [230, 240], [240, 250]]
     tid = track(frames, xy, [500.0] * 6)
     assert np.all(tid == 0)
 
