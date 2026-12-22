@@ -3,7 +3,9 @@
 Data behind the paper on monitoring aerial insects with the Video In Situ Snowfall Sensor
 (VISSS) (Addison et al.). The VISSS was operated from 11 June to 9 October 2024 next to a
 Malaise trap in the Leipzig floodplain forest, Germany. Processing and figure code:
-https://github.com/maahn/VISSSinsects (built on https://github.com/maahn/VISSSlib).
+https://github.com/maahn/VISSSinsects, version 0.1.0 (built on
+https://github.com/maahn/VISSSlib, version 1.2.3). The version is part of the file names
+(`level3insects_V0.1.0_...`).
 
 ## Files
 
@@ -52,6 +54,7 @@ All times are UTC. A 10-min `interval` is labelled with its start.
 | `{camera}_skipped_frames` | fraction of frames skipped by the detection |
 | `rain` | rain flag from the VISSS (1 rain, 0 no rain, NaN unknown) |
 | `n_insects` | insects in the interval |
+| `n_chains` | left-out chains of raindrops (tracks with `track_adjacency` below 0.5) |
 
 ### One entry per insect (dimension `insect_id`)
 
@@ -68,10 +71,15 @@ All times are UTC. A 10-min `interval` is labelled with its start.
 | `Dmax_max`, `Dmax_median` | maximum dimension | mm |
 | `area_median` | projected area | mm² |
 | `body_length` | body length | mm |
-| `FWL` | forewing length | mm |
+| `length_legfree` | median leg-free length over the frames | mm |
+| `n_legfree` | frames with a valid leg-free length | |
+| `FWL` | forewing length: `length_legfree` / 1.49 (calibrated on manually measured insects) | mm |
 | `n_FWL` | frames with a valid forewing length | |
+| `FWL_split`, `n_FWL_split` | forewing length from the body/wing split and its frames, not used in the paper | mm |
 | `biomass_mg` | dry mass from forewing length (NaN without it) | mg |
 | `blur_median`, `blur_leader`, `blur_follower` | sharpness index, larger is sharper | |
+| `track_fill` | share of the frames spanned by the track that have a detection (largest of its tracks) | |
+| `track_adjacency` | share of the frames of the track with a detection in an adjacent frame (largest of its tracks) | |
 | `enough_frames`, `sharp` | quality flags | |
 
 The paper uses insects with `n_matched_pairs` of at least 3 in intervals observed by both
